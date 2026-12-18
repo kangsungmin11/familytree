@@ -756,6 +756,31 @@
                     return;
                 }
             }
+            if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+                const confirmModal = document.getElementById('confirm-modal');
+                if (confirmModal && !confirmModal.classList.contains('hidden')) {
+                    e.preventDefault();
+                    if (confirmCallback) confirmCallback();
+                    closeConfirmModal();
+                    return;
+                }
+                const titleModal = document.getElementById('title-modal');
+                if (titleModal && !titleModal.classList.contains('hidden')) {
+                    e.preventDefault();
+                    saveTreeTitle();
+                    return;
+                }
+                const memberModal = document.getElementById('member-modal');
+                if (memberModal && !memberModal.classList.contains('hidden')) {
+                    const activeEl = document.activeElement;
+                    if (activeEl && activeEl.tagName === 'BUTTON' && memberModal.contains(activeEl)) {
+                        return;
+                    }
+                    e.preventDefault();
+                    saveMemberModal();
+                    return;
+                }
+            }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
                 const tag = document.activeElement?.tagName;
                 if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -912,7 +937,7 @@
                 const vals = unit
                     .map(pid => people[pid]?.sortOrder)
                     .filter(v => typeof v === 'number');
-                return vals.length > 0 ? Math.min(...vals) : (10000 + originalIdx);
+                return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : (10000 + originalIdx);
             };
 
             genLevels.forEach((g, idx) => {
@@ -985,7 +1010,7 @@
 
                     const getUnitParentOrder = (unit) => {
                         const vals = unit.map(getPersonParentOrder).filter(v => v !== null);
-                        return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 99999;
+                        return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
                     };
 
                     const indexed = units.map((u, originalIdx) => ({
@@ -994,13 +1019,37 @@
                         order: getUnitParentOrder(u),
                         customOrder: getUnitCustomOrder(u, originalIdx)
                     }));
-                    indexed.sort((a, b) => {
+
+                    // Sort units with parents by parent order (then user's visual order),
+                    // and merge parentless units (e.g., relatives whose parents were deleted)
+                    // at their exact visual left-to-right position instead of pushing them to the right end.
+                    const withParent = indexed.filter(item => item.order !== null);
+                    const withoutParent = indexed.filter(item => item.order === null);
+
+                    withParent.sort((a, b) => {
                         if (a.order !== b.order) return a.order - b.order;
                         if (a.customOrder !== b.customOrder) return a.customOrder - b.customOrder;
                         return a.originalIdx - b.originalIdx;
                     });
+                    withoutParent.sort((a, b) => {
+                        if (a.customOrder !== b.customOrder) return a.customOrder - b.customOrder;
+                        return a.originalIdx - b.originalIdx;
+                    });
+
+                    const merged = [];
+                    let i = 0, j = 0;
+                    while (i < withParent.length && j < withoutParent.length) {
+                        if (withoutParent[j].customOrder < withParent[i].customOrder) {
+                            merged.push(withoutParent[j++]);
+                        } else {
+                            merged.push(withParent[i++]);
+                        }
+                    }
+                    while (i < withParent.length) merged.push(withParent[i++]);
+                    while (j < withoutParent.length) merged.push(withoutParent[j++]);
+
                     units.length = 0;
-                    indexed.forEach(item => units.push(item.u));
+                    merged.forEach(item => units.push(item.u));
                 }
 
                 units.forEach((u, uIdx) => {
@@ -2277,6 +2326,88 @@
                 clone.querySelectorAll('.person-card').forEach(card => {
                     card.classList.remove('active-card', 'dragging-group', 'dragging-child');
                 });
+
+                // Render SVG tree lines (both solid & dashed, including lines above y=0) onto a 2x Canvas
+                // so html2canvas never clips negative-Y dashed brackets or drops stroke-dasharray
+                const cloneSvg = clone.querySelector('#tree-lines');
+                if (cloneSvg) {
+                    const visibleLines = Array.from(cloneSvg.querySelectorAll('.tree-line-visible'));
+                    if (visibleLines.length > 0) {
+                        const svgW = parseFloat(cloneSvg.getAttribute('width')) || 0;
+                        const svgH = parseFloat(cloneSvg.getAttribute('height')) || 0;
+                        let minX = 0, minY = 0, maxX = svgW, maxY = svgH;
+
+                        const parsedLines = visibleLines.map(line => {
+                            const x1 = parseFloat(line.getAttribute('x1')) || 0;
+                            const y1 = parseFloat(line.getAttribute('y1')) || 0;
+                            const x2 = parseFloat(line.getAttribute('x2')) || 0;
+                            const y2 = parseFloat(line.getAttribute('y2')) || 0;
+                            minX = Math.min(minX, x1, x2);
+                            minY = Math.min(minY, y1, y2);
+                            maxX = Math.max(maxX, x1, x2);
+                            maxY = Math.max(maxY, y1, y2);
+                            return {
+                                x1, y1, x2, y2,
+                                stroke: line.getAttribute('stroke') || '#334155',
+                                strokeWidth: parseFloat(line.getAttribute('stroke-width')) || 2.6,
+                                lineCap: line.getAttribute('stroke-linecap') || 'round',
+                                dashArray: line.getAttribute('stroke-dasharray') || ''
+                            };
+                        });
+
+                        const pad = 12;
+                        const offsetX = Math.floor(minX - pad);
+                        const offsetY = Math.floor(minY - pad);
+                        const canvasW = Math.ceil(maxX - offsetX + pad);
+                        const canvasH = Math.ceil(maxY - offsetY + pad);
+
+                        // Ensure extra breathing room below the title banner if upper dashed lines extend high
+                        const cloneStage = clone.querySelector('#tree-stage');
+                        if (cloneStage && offsetY < -36) {
+                            cloneStage.style.marginTop = Math.abs(offsetY + 36) + 'px';
+                        }
+
+                        const lineCanvas = document.createElement('canvas');
+                        const dpr = 2;
+                        lineCanvas.width = canvasW * dpr;
+                        lineCanvas.height = canvasH * dpr;
+                        lineCanvas.style.position = 'absolute';
+                        lineCanvas.style.left = offsetX + 'px';
+                        lineCanvas.style.top = offsetY + 'px';
+                        lineCanvas.style.width = canvasW + 'px';
+                        lineCanvas.style.height = canvasH + 'px';
+                        lineCanvas.style.zIndex = '1';
+                        lineCanvas.style.pointerEvents = 'none';
+
+                        const ctx = lineCanvas.getContext('2d');
+                        ctx.scale(dpr, dpr);
+                        ctx.translate(-offsetX, -offsetY);
+
+                        parsedLines.forEach(l => {
+                            ctx.save();
+                            ctx.beginPath();
+                            ctx.strokeStyle = l.stroke;
+                            ctx.lineWidth = l.strokeWidth;
+                            ctx.lineCap = l.lineCap;
+                            if (l.dashArray) {
+                                const dashes = l.dashArray
+                                    .trim()
+                                    .split(/[\s,]+/)
+                                    .map(Number)
+                                    .filter(n => !isNaN(n) && n > 0);
+                                ctx.setLineDash(dashes);
+                            } else {
+                                ctx.setLineDash([]);
+                            }
+                            ctx.moveTo(l.x1, l.y1);
+                            ctx.lineTo(l.x2, l.y2);
+                            ctx.stroke();
+                            ctx.restore();
+                        });
+
+                        cloneSvg.replaceWith(lineCanvas);
+                    }
+                }
 
                 // Fix Korean webfont letter-spacing & vertical alignment in title banner
                 const cloneTitle = clone.querySelector('#tree-title-text');
