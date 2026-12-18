@@ -290,8 +290,11 @@
             <button onclick="confirmNewTree()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition flex items-center gap-1.5 cursor-pointer">
                 <span>✨</span><span>새로 만들기(나만 남기기)</span>
             </button>
-            <button onclick="exportPNG()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition flex items-center gap-1.5 cursor-pointer">
-                <span>🖼️</span><span>이미지(PNG) 저장</span>
+            <button onclick="exportPNG()" title="일반 이미지 파일로 저장합니다" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition flex items-center gap-1.5 cursor-pointer">
+                <span>🖼️</span><span>PNG 저장</span>
+            </button>
+            <button onclick="exportSVG()" title="확대해도 화질이 깨지지 않는 벡터 파일로 저장합니다" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 transition flex items-center gap-1.5 cursor-pointer">
+                <span>📐</span><span>SVG 저장 (고화질)</span>
             </button>
             <button onclick="window.print()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition flex items-center gap-1.5 cursor-pointer">
                 <span>🖨️</span><span>인쇄하기</span>
@@ -2489,6 +2492,158 @@
                 showToast('이미지 저장 중 오류가 발생했습니다.');
             } finally {
                 if (sandbox) sandbox.remove();
+            }
+        }
+
+        function exportSVG() {
+            try {
+                const people = state.people;
+                const positions = lastRenderedPositions || {};
+                const svgEl = document.getElementById('tree-lines');
+                const visibleLines = svgEl ? Array.from(svgEl.querySelectorAll('.tree-line-visible')) : [];
+
+                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+                Object.values(people).forEach(p => {
+                    const pos = positions[p.id];
+                    if (!pos) return;
+                    minX = Math.min(minX, pos.x);
+                    minY = Math.min(minY, pos.y);
+                    maxX = Math.max(maxX, pos.x + CARD_W);
+                    maxY = Math.max(maxY, pos.y + CARD_H);
+                });
+
+                const parsedLines = visibleLines.map(line => {
+                    const x1 = parseFloat(line.getAttribute('x1')) || 0;
+                    const y1 = parseFloat(line.getAttribute('y1')) || 0;
+                    const x2 = parseFloat(line.getAttribute('x2')) || 0;
+                    const y2 = parseFloat(line.getAttribute('y2')) || 0;
+                    minX = Math.min(minX, x1, x2);
+                    minY = Math.min(minY, y1, y2);
+                    maxX = Math.max(maxX, x1, x2);
+                    maxY = Math.max(maxY, y1, y2);
+                    return {
+                        x1, y1, x2, y2,
+                        stroke: line.getAttribute('stroke') || '#334155',
+                        strokeWidth: line.getAttribute('stroke-width') || '2.6',
+                        lineCap: line.getAttribute('stroke-linecap') || 'round',
+                        dashArray: line.getAttribute('stroke-dasharray') || ''
+                    };
+                });
+
+                if (!isFinite(minX)) {
+                    minX = 0; minY = 0; maxX = 400; maxY = 200;
+                }
+
+                const titleText = (state.title || '우리집 가계도').trim();
+                const bannerW = Math.max(260, titleText.length * 28 + 84);
+                const bannerH = 58;
+                const bannerY = 36;
+
+                const padX = 64;
+                const padBottom = 56;
+                const treeW = maxX - minX;
+                const contentW = Math.max(treeW, bannerW);
+                const totalW = Math.ceil(contentW + padX * 2);
+
+                const stageOffsetX = padX + (contentW - treeW) / 2 - minX;
+                const stageOffsetY = bannerY + bannerH + 42 - Math.min(0, minY);
+                const totalH = Math.ceil(stageOffsetY + maxY + padBottom);
+
+                const bannerX = (totalW - bannerW) / 2;
+
+                // Build vector connection lines (solid & dashed)
+                const linesMarkup = parsedLines.map(l => {
+                    const dashAttr = l.dashArray ? ` stroke-dasharray="${l.dashArray}"` : '';
+                    return `<line x1="${l.x1}" y1="${l.y1}" x2="${l.x2}" y2="${l.y2}" stroke="${l.stroke}" stroke-width="${l.strokeWidth}" stroke-linecap="${l.lineCap}"${dashAttr} />`;
+                }).join('\n            ');
+
+                // Build vector person cards (avatar SVG, relation, name box, memo badge)
+                const cardsMarkup = Object.values(people).map(p => {
+                    const pos = positions[p.id];
+                    if (!pos) return '';
+                    const isMe = p.id === state.meId;
+
+                    // Extract inner shapes of the 100x100 avatar SVG
+                    const rawAvatar = renderAvatarSVG(p.avatar, p.hairColor, 78);
+                    const innerAvatar = rawAvatar
+                        .replace(/^[\s\S]*?<svg[^>]*>/i, '')
+                        .replace(/<\/svg>\s*$/i, '');
+
+                    const relationText = escapeHtml(p.relation || '');
+                    const nameText = escapeHtml(p.name || '');
+                    const memoText = (p.memo || '').trim();
+
+                    let memoMarkup = '';
+                    if (memoText) {
+                        const displayMemo = memoText.length > 14 ? memoText.slice(0, 13) + '…' : memoText;
+                        const pillW = Math.min(118, Math.max(46, displayMemo.length * 9.5 + 16));
+                        const pillX = (CARD_W - pillW) / 2;
+                        memoMarkup = `
+                    <rect x="${pillX}" y="138" width="${pillW}" height="18" rx="9" fill="#fefce8" stroke="#fde047" stroke-width="1" />
+                    <text x="${CARD_W / 2}" y="147.5" text-anchor="middle" dominant-baseline="central" font-size="10.5" font-weight="500" fill="#475569" font-family="'Noto Sans KR', 'Malgun Gothic', sans-serif">${escapeHtml(displayMemo)}</text>`;
+                    }
+
+                    const boxStroke = isMe ? '#2563eb' : '#2d3748';
+                    const boxFill = isMe ? '#eff6ff' : '#ffffff';
+                    const relColor = isMe ? '#2563eb' : '#334155';
+
+                    return `
+                <g transform="translate(${pos.x}, ${pos.y})">
+                    <svg x="17" y="1" width="78" height="78" viewBox="0 0 100 100">
+                        ${innerAvatar}
+                    </svg>
+                    <text x="${CARD_W / 2}" y="91" text-anchor="middle" dominant-baseline="central" font-size="12" font-weight="700" fill="${relColor}" font-family="'Noto Sans KR', 'Malgun Gothic', sans-serif">${relationText}</text>
+                    <rect x="10" y="103" width="96" height="32" rx="2" fill="rgba(45, 55, 72, 0.12)" />
+                    <rect x="8" y="101" width="96" height="32" rx="2" fill="${boxFill}" stroke="${boxStroke}" stroke-width="2.2" />
+                    <text x="${CARD_W / 2}" y="117" text-anchor="middle" dominant-baseline="central" font-size="14" font-weight="700" fill="#1e293b" font-family="'Noto Sans KR', 'Malgun Gothic', sans-serif">${nameText}</text>${memoMarkup}
+                </g>`;
+                }).join('\n');
+
+                const fullSvg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}">
+    <defs>
+        <style type="text/css">
+            @import url('https://fonts.googleapis.com/css2?family=Jua&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap');
+        </style>
+        <linearGradient id="bannerGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#fff9c4" />
+            <stop offset="100%" stop-color="#fef08a" />
+        </linearGradient>
+    </defs>
+
+    <!-- Clean White Background -->
+    <rect x="0" y="0" width="${totalW}" height="${totalH}" fill="#ffffff" />
+
+    <!-- Title Banner -->
+    <g>
+        <rect x="${bannerX}" y="${bannerY + 5}" width="${bannerW}" height="${bannerH}" rx="${bannerH / 2}" fill="rgba(234, 179, 8, 0.35)" />
+        <rect x="${bannerX}" y="${bannerY}" width="${bannerW}" height="${bannerH}" rx="${bannerH / 2}" fill="url(#bannerGrad)" stroke="#eab308" stroke-width="3" />
+        <text x="${totalW / 2}" y="${bannerY + bannerH / 2 + 1}" text-anchor="middle" dominant-baseline="central" font-size="32" font-weight="400" fill="#1e293b" font-family="'Jua', 'Noto Sans KR', 'Malgun Gothic', sans-serif">${escapeHtml(titleText)}</text>
+    </g>
+
+    <!-- Family Tree Lines & Member Cards -->
+    <g transform="translate(${stageOffsetX}, ${stageOffsetY})">
+        <g id="svg-lines">
+            ${linesMarkup}
+        </g>
+        <g id="svg-cards">
+            ${cardsMarkup}
+        </g>
+    </g>
+</svg>`;
+
+                const blob = new Blob([fullSvg], { type: 'image/svg+xml;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.download = `${titleText}.svg`;
+                link.href = url;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                showToast('확대해도 깨지지 않는 SVG 파일이 저장되었습니다 ✨');
+            } catch (err) {
+                console.error(err);
+                showToast('SVG 저장 중 오류가 발생했습니다.');
             }
         }
 
