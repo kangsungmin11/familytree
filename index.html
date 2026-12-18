@@ -1,0 +1,2023 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>우리집 가계도</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- html2canvas for PNG Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <!-- Google Fonts: Jua & Noto Sans KR for friendly illustration vibe -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* Custom Fonts */
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        .font-title {
+            font-family: 'Jua', sans-serif;
+        }
+
+        /* Clean White Background */
+        .graph-paper-bg {
+            background-color: #ffffff;
+            background-image: none;
+        }
+
+        /* Title Banner Styling (matching reference image) */
+        .title-banner {
+            background: linear-gradient(180deg, #fff9c4 0%, #fef08a 100%);
+            border: 3px solid #eab308;
+            box-shadow: 0 5px 0 rgba(234, 179, 8, 0.35), 0 8px 16px rgba(0, 0, 0, 0.08);
+        }
+
+        /* Person Card Styling */
+        .person-card {
+            transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.18s ease;
+        }
+        .person-card:hover {
+            transform: translateY(-3px);
+            z-index: 30;
+        }
+        .person-card .add-btn {
+            opacity: 0;
+            transform: scale(0.75);
+            transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+            pointer-events: none;
+        }
+        .person-card:hover .add-btn,
+        .person-card.active-card .add-btn {
+            opacity: 1;
+            transform: scale(1);
+            pointer-events: auto;
+        }
+
+        /* Quick Delete (×) button on top-right corner of card */
+        .del-corner-btn {
+            position: absolute;
+            top: -10px;
+            right: -6px;
+            width: 24px;
+            height: 24px;
+            border-radius: 9999px;
+            background: #ef4444;
+            color: #ffffff;
+            border: 2px solid #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            font-weight: 800;
+            line-height: 1;
+            box-shadow: 0 2px 6px rgba(239, 68, 68, 0.45);
+            cursor: pointer;
+            z-index: 45;
+            opacity: 0;
+            transform: scale(0.75);
+            transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s ease;
+            pointer-events: none;
+        }
+        .person-card:hover .del-corner-btn,
+        .person-card.active-card .del-corner-btn {
+            opacity: 1;
+            transform: scale(1);
+            pointer-events: auto;
+        }
+        .del-corner-btn:hover {
+            background: #dc2626;
+            transform: scale(1.18) !important;
+        }
+
+        /* Highlight ring for currently selected card */
+        .person-card.active-card .name-box {
+            border-color: #f59e0b;
+            box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28);
+        }
+
+        /* Dragging state when long-pressed */
+        .person-card.dragging-group {
+            z-index: 60 !important;
+            filter: drop-shadow(0 12px 20px rgba(37, 99, 235, 0.35));
+            cursor: grabbing !important;
+            transition: none !important;
+        }
+        .person-card.dragging-group .name-box {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.35);
+        }
+        .person-card.dragging-child {
+            z-index: 55 !important;
+            filter: drop-shadow(0 8px 14px rgba(37, 99, 235, 0.22));
+            transition: none !important;
+        }
+
+        /* Name Box (matching reference image crisp rectangle) */
+        .name-box {
+            border: 2.2px solid #2d3748;
+            background: #ffffff;
+            box-shadow: 2px 2px 0 rgba(45, 55, 72, 0.12);
+            outline: none;
+            text-align: center;
+            cursor: text;
+        }
+        .name-box:focus {
+            border-color: #f59e0b;
+            background: #fffbeb;
+            box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28);
+        }
+        .is-me .name-box {
+            border-color: #2563eb;
+            background: #eff6ff;
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+        }
+        .is-me .name-box:focus {
+            border-color: #1d4ed8;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35);
+        }
+
+        /* Floating action buttons on cards */
+        .add-btn {
+            position: absolute;
+            width: 26px;
+            height: 26px;
+            border-radius: 9999px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: 700;
+            line-height: 1;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+            cursor: pointer;
+            z-index: 40;
+            border: 2px solid #ffffff;
+        }
+        .add-btn:hover {
+            transform: scale(1.18) !important;
+        }
+
+        /* Compact Memo Badge (shown directly under name box without cluttering UI) */
+        .memo-wrap {
+            position: relative;
+            max-width: 118px;
+            margin-top: 4px;
+            display: flex;
+            justify-content: center;
+        }
+        .memo-badge {
+            max-width: 118px;
+            font-size: 10.5px;
+            line-height: 1.25;
+            font-weight: 500;
+            color: #475569;
+            background: #fefce8;
+            border: 1px solid #fde047;
+            border-radius: 9999px;
+            padding: 1.5px 7px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        }
+        .memo-tooltip {
+            position: absolute;
+            top: calc(100% + 5px);
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.92);
+            color: #ffffff;
+            font-size: 11px;
+            line-height: 1.4;
+            padding: 5px 9px;
+            border-radius: 10px;
+            white-space: pre-wrap;
+            word-break: keep-all;
+            width: max-content;
+            max-width: 200px;
+            text-align: center;
+            box-shadow: 0 6px 14px rgba(0, 0, 0, 0.18);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.15s ease;
+            z-index: 70;
+        }
+        .memo-wrap:hover .memo-tooltip {
+            opacity: 1;
+        }
+
+        /* Print styles */
+        @media print {
+            body {
+                overflow: visible !important;
+                background: white !important;
+            }
+            #toolbar, #zoom-controls, #toast-container, .add-btn, #help-badge, .memo-tooltip {
+                display: none !important;
+            }
+            #viewport {
+                position: static !important;
+                width: 100% !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+            #canvas-wrapper {
+                transform: none !important;
+                margin: 0 auto !important;
+            }
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col graph-paper-bg text-slate-800 relative">
+
+    <!-- Top Toolbar -->
+    <header id="toolbar" class="relative z-40 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white/85 backdrop-blur-md border-b border-slate-200/80 shadow-sm">
+        <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center text-lg shadow-inner">
+                👨‍👩‍👧‍👦
+            </div>
+            <span class="font-title text-xl text-slate-800 tracking-wide">우리집 가계도 메이커</span>
+            <span class="hidden sm:inline-block text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">자동 저장됨</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <!-- Auto-Align Toggle & Reset Alignment Button -->
+            <button id="btn-auto-align" onclick="toggleAutoAlign()"
+                    title="자동 정렬 켜기/끄기"
+                    class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition flex items-center gap-1.5 cursor-pointer">
+                <span id="auto-align-icon">🧲</span><span id="auto-align-text">자동 정렬: 켜짐</span>
+            </button>
+            <button onclick="resetAllOffsets()"
+                    title="수동으로 옮긴 카드 위치를 모두 초기화하고 깔끔하게 정렬합니다"
+                    class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition flex items-center gap-1.5 cursor-pointer">
+                <span>📐</span><span>지금 정렬하기</span>
+            </button>
+            <button id="btn-undo" onclick="undo()" disabled
+                    title="실행 취소 (Ctrl+Z)"
+                    class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 transition flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                <span>↩️</span><span>실행 취소</span>
+            </button>
+            <button onclick="loadExampleTree()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition flex items-center gap-1.5 cursor-pointer">
+                <span>📋</span><span>초기 예시 불러오기</span>
+            </button>
+            <button onclick="confirmNewTree()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 transition flex items-center gap-1.5 cursor-pointer">
+                <span>✨</span><span>새로 만들기(나만 남기기)</span>
+            </button>
+            <button onclick="exportPNG()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition flex items-center gap-1.5 cursor-pointer">
+                <span>🖼️</span><span>이미지(PNG) 저장</span>
+            </button>
+            <button onclick="window.print()" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition flex items-center gap-1.5 cursor-pointer">
+                <span>🖨️</span><span>인쇄하기</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Interactive Viewport -->
+    <main id="viewport" class="relative flex-1 w-full h-full overflow-hidden cursor-grab active:cursor-grabbing">
+        <!-- Pan & Zoom Canvas Wrapper -->
+        <div id="canvas-wrapper" class="origin-top-left absolute top-0 left-0 will-change-transform">
+            <div id="export-area" class="graph-paper-bg relative px-16 py-12 rounded-2xl inline-block min-w-[900px]">
+                
+                <!-- Editable Title Banner -->
+                <div class="flex justify-center mb-12">
+                    <div id="title-banner" onclick="editTreeTitle()" title="클릭해서 제목을 수정하세요"
+                         class="title-banner px-10 py-2.5 rounded-full cursor-pointer hover:scale-[1.03] transition flex items-center gap-2">
+                        <h1 id="tree-title-text" class="font-title text-3xl sm:text-4xl text-slate-800 tracking-wider">우리집 가계도</h1>
+                    </div>
+                </div>
+
+                <!-- Family Tree Stage -->
+                <div id="tree-stage" class="relative mx-auto">
+                    <!-- SVG Connection Lines Layer -->
+                    <svg id="tree-lines" class="absolute top-0 left-0 pointer-events-none overflow-visible" style="z-index: 1;"></svg>
+                    <!-- Person Cards Layer -->
+                    <div id="tree-nodes" class="relative" style="z-index: 10;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom-Left Helper Badge -->
+        <div id="help-badge" class="hidden md:flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/85 backdrop-blur border border-slate-200/80 shadow-sm text-xs text-slate-600 fixed bottom-4 left-4 z-30 pointer-events-none">
+            <span>💡</span>
+            <span>카드 클릭: <b>수정</b> · 카드 꾹 눌러 드래그: <b>가족 전체 이동</b> · 상단 <b>자동 정렬</b>로 위치 복원 가능</span>
+        </div>
+
+        <!-- Bottom-Right Zoom & Pan Controls -->
+        <div id="zoom-controls" class="fixed bottom-4 right-4 z-30 flex items-center gap-1.5 bg-white/90 backdrop-blur-md p-1.5 rounded-2xl border border-slate-200 shadow-lg">
+            <button onclick="zoomBy(-0.15)" title="축소" class="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-lg font-bold text-slate-700 cursor-pointer">−</button>
+            <span id="zoom-label" class="w-12 text-center text-xs font-semibold text-slate-700 tabular-nums">100%</span>
+            <button onclick="zoomBy(0.15)" title="확대" class="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-lg font-bold text-slate-700 cursor-pointer">+</button>
+            <div class="w-px h-5 bg-slate-200 mx-0.5"></div>
+            <button onclick="fitToScreen()" title="화면에 맞춤" class="px-3 h-9 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200 transition cursor-pointer">화면 맞춤</button>
+        </div>
+    </main>
+
+    <!-- Edit / Add Member Modal -->
+    <div id="member-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl shadow-2xl border-2 border-slate-100 w-full max-w-md overflow-hidden transform transition-all">
+            <!-- Modal Header -->
+            <div class="flex items-center justify-between px-6 py-4 bg-amber-50 border-b border-amber-100">
+                <h2 id="modal-title" class="font-title text-2xl text-slate-800">구성원 정보 수정</h2>
+                <button onclick="closeModal()" class="w-8 h-8 rounded-full hover:bg-amber-200/60 flex items-center justify-center text-slate-600 font-bold text-lg cursor-pointer">✕</button>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+                <!-- Live Avatar Preview -->
+                <div class="flex flex-col items-center">
+                    <div id="modal-avatar-preview" class="w-24 h-24 rounded-full bg-slate-50 border-2 border-slate-200 flex items-center justify-center shadow-inner mb-2"></div>
+                    <span class="text-xs text-slate-500">아래에서 얼굴 스타일과 머리 색상을 선택하세요</span>
+                </div>
+
+                <!-- Relation & Name -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">관계명</label>
+                        <input id="input-relation" type="text" placeholder="예: 아버지, 누나, 나"
+                               class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 focus:border-amber-400 focus:outline-none text-sm font-medium">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">이름</label>
+                        <input id="input-name" type="text" placeholder="예: 홍길동"
+                               class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 focus:border-amber-400 focus:outline-none text-sm font-medium">
+                    </div>
+                </div>
+
+                <!-- Quick Relation Chips -->
+                <div class="flex flex-wrap gap-1.5" id="relation-chips">
+                    <button type="button" onclick="setQuickRelation('할아버지')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">할아버지</button>
+                    <button type="button" onclick="setQuickRelation('할머니')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">할머니</button>
+                    <button type="button" onclick="setQuickRelation('외할아버지')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">외할아버지</button>
+                    <button type="button" onclick="setQuickRelation('외할머니')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">외할머니</button>
+                    <button type="button" onclick="setQuickRelation('아버지')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">아버지</button>
+                    <button type="button" onclick="setQuickRelation('어머니')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">어머니</button>
+                    <button type="button" onclick="setQuickRelation('고모')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">고모</button>
+                    <button type="button" onclick="setQuickRelation('외삼촌')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">외삼촌</button>
+                    <button type="button" onclick="setQuickRelation('외숙모')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">외숙모</button>
+                    <button type="button" onclick="setQuickRelation('누나')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">누나</button>
+                    <button type="button" onclick="setQuickRelation('형')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">형</button>
+                    <button type="button" onclick="setQuickRelation('동생')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">동생</button>
+                    <button type="button" onclick="setQuickRelation('배우자')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">배우자</button>
+                    <button type="button" onclick="setQuickRelation('아들')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">아들</button>
+                    <button type="button" onclick="setQuickRelation('딸')" class="px-2 py-0.5 text-xs rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 cursor-pointer">딸</button>
+                </div>
+
+                <!-- Avatar Style Selector -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">얼굴 스타일</label>
+                    <div id="avatar-type-grid" class="grid grid-cols-4 gap-2"></div>
+                </div>
+
+                <!-- Hair Color Selector (matching reference image palette: blue, black, gray, white) -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1.5">머리 색상 (집안·세대 구분)</label>
+                    <div id="hair-color-grid" class="flex items-center gap-2.5"></div>
+                </div>
+
+                <!-- Birth Year / Memo -->
+                <div>
+                    <label class="block text-xs font-bold text-slate-600 mb-1">비고 / 메모 (선택)</label>
+                    <input id="input-memo" type="text" placeholder="예: 1995년생, 부산 거주 (카드 아래에 바로 표시됨)"
+                           class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 focus:border-amber-400 focus:outline-none text-sm">
+                </div>
+            </div>
+
+            <!-- Modal Footer -->
+            <div class="flex items-center justify-between gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
+                <div class="flex items-center">
+                    <button id="btn-delete-member" onclick="requestDeleteMember(editingPersonId)"
+                            class="px-3.5 py-2 rounded-xl text-sm font-bold text-white bg-rose-500 hover:bg-rose-600 shadow-sm transition cursor-pointer flex items-center gap-1.5">
+                        <span>🗑️</span><span>이 구성원 삭제</span>
+                    </button>
+                    <span id="me-delete-notice" class="hidden text-xs font-medium text-slate-500 bg-slate-200/70 px-2.5 py-1.5 rounded-xl">
+                        '나'는 삭제할 수 없음
+                    </span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="closeModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-200/70 transition cursor-pointer">취소</button>
+                    <button onclick="saveMemberModal()" class="px-5 py-2 rounded-xl text-sm font-bold bg-amber-400 hover:bg-amber-500 text-slate-900 shadow-sm transition cursor-pointer">저장하기</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Title Edit Modal -->
+    <div id="title-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl shadow-2xl border-2 border-slate-100 w-full max-w-sm overflow-hidden">
+            <div class="px-6 py-4 bg-amber-50 border-b border-amber-100">
+                <h2 class="font-title text-xl text-slate-800">가계도 제목 수정</h2>
+            </div>
+            <div class="p-6">
+                <input id="input-tree-title" type="text" maxlength="24"
+                       class="w-full px-4 py-2.5 rounded-xl border-2 border-slate-200 focus:border-amber-400 focus:outline-none text-center font-title text-2xl text-slate-800">
+            </div>
+            <div class="flex justify-end gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
+                <button onclick="closeTitleModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-200/70 cursor-pointer">취소</button>
+                <button onclick="saveTreeTitle()" class="px-5 py-2 rounded-xl text-sm font-bold bg-amber-400 hover:bg-amber-500 text-slate-900 cursor-pointer">적용</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Confirmation Modal (no alert/confirm) -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl shadow-2xl border-2 border-slate-100 w-full max-w-sm overflow-hidden">
+            <div class="px-6 py-5 text-center space-y-2">
+                <div class="text-4xl">🌱</div>
+                <h3 id="confirm-title" class="font-title text-2xl text-slate-800">새로 만들까요?</h3>
+                <p id="confirm-desc" class="text-sm text-slate-600">현재 가계도를 초기화하고 '나'만 남겨서 처음부터 새로 만듭니다.</p>
+            </div>
+            <div class="flex gap-2 px-6 py-4 bg-slate-50 border-t border-slate-100">
+                <button onclick="closeConfirmModal()" class="flex-1 py-2.5 rounded-xl text-sm font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 cursor-pointer">취소</button>
+                <button id="confirm-ok-btn" class="flex-1 py-2.5 rounded-xl text-sm font-bold text-white bg-rose-500 hover:bg-rose-600 cursor-pointer">확인</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <script>
+        /* =========================================================
+         * 1. Constants & Avatar Illustration SVG Generator
+         * ========================================================= */
+        const STORAGE_KEY = 'woorijip_family_tree_v1';
+
+        const CARD_W = 112;
+        const CARD_H = 158;
+        const COUPLE_GAP = 40;
+        const SIBLING_GAP = 36;
+        const GEN_GAP = 72; // Vertical space between generations (lines go here)
+
+        const HAIR_COLORS = [
+            { id: 'blue', label: '파란색 (친가)', hex: '#0284c7', stroke: '#0369a1' },
+            { id: 'black', label: '검정색 (직계)', hex: '#0f172a', stroke: '#020617' },
+            { id: 'gray', label: '회색 (외가)', hex: '#94a3b8', stroke: '#64748b' },
+            { id: 'white', label: '흰색 (어르신)', hex: '#f8fafc', stroke: '#64748b' }
+        ];
+
+        const AVATAR_TYPES = [
+            { id: 'grandpa', label: '할아버지' },
+            { id: 'grandma', label: '할머니' },
+            { id: 'dad', label: '아빠/삼촌' },
+            { id: 'mom', label: '엄마/고모' },
+            { id: 'boy', label: '나/형/남동생' },
+            { id: 'girl', label: '누나/여동생' },
+            { id: 'young_boy', label: '남자아이' },
+            { id: 'young_girl', label: '여자아이' }
+        ];
+
+        function getHairColor(colorId) {
+            return HAIR_COLORS.find(c => c.id === colorId) || HAIR_COLORS[1];
+        }
+
+        function renderAvatarSVG(type, hairColorId, size = 76) {
+            const hc = getHairColor(hairColorId);
+            const fill = hc.hex;
+            const stroke = hc.stroke;
+            const skin = '#fde6d2';
+            const blush = '#fca5a5';
+            const line = '#0284c7';
+
+            let hairBack = '';
+            let hairFront = '';
+            let wrinkles = '';
+
+            switch (type) {
+                case 'grandpa':
+                    wrinkles = `<path d="M36 33 Q50 30 64 33" stroke="#64748b" stroke-width="1.8" fill="none" stroke-linecap="round"/>`;
+                    hairBack = `
+                        <path d="M18 46 Q15 24 28 20 L34 26 Q26 36 26 48 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>
+                        <path d="M82 46 Q85 24 72 20 L66 26 Q74 36 74 48 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linejoin="round"/>
+                    `;
+                    break;
+                case 'grandma':
+                    hairBack = `
+                        <circle cx="50" cy="18" r="14" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+                        <path d="M18 52 Q16 20 50 20 Q84 20 82 52 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+                    `;
+                    hairFront = `
+                        <path d="M22 44 Q35 28 50 34 Q65 28 78 44" fill="${fill}" stroke="${stroke}" stroke-width="2.5" stroke-linecap="round"/>
+                    `;
+                    break;
+                case 'mom':
+                    hairBack = `
+                        <path d="M15 58 Q14 14 50 14 Q86 14 85 58 Q84 74 70 76 L30 76 Q16 74 15 58 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+                    `;
+                    hairFront = `
+                        <path d="M24 46 Q34 24 58 26 Q72 28 76 46 Q68 35 50 36 Q34 36 24 46 Z" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+                    `;
+                    break;
+                case 'dad':
+                    hairBack = `
+                        <path d="M16 46 Q16 14 50 14 Q84 14 84 46 Q74 36 50 36 Q26 36 16 46 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+                    `;
+                    hairFront = `
+                        <path d="M20 42 Q32 22 48 26 Q66 16 80 38 Q70 30 52 34 Q36 32 20 42 Z" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+                    `;
+                    break;
+                case 'girl':
+                case 'young_girl':
+                    hairBack = `
+                        <circle cx="14" cy="64" r="9" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
+                        <circle cx="86" cy="64" r="9" fill="${fill}" stroke="${stroke}" stroke-width="2.2"/>
+                        <path d="M16 50 Q16 15 50 15 Q84 15 84 50 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+                    `;
+                    hairFront = `
+                        <path d="M22 44 Q32 28 50 30 Q68 28 78 44 Q64 36 50 38 Q36 36 22 44 Z" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+                    `;
+                    break;
+                case 'young_boy':
+                    hairBack = `
+                        <path d="M18 46 Q16 16 52 16 Q84 16 82 46 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+                    `;
+                    hairFront = `
+                        <path d="M22 40 Q42 22 76 34 Q68 42 52 38 Q34 38 22 40 Z" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+                    `;
+                    break;
+                case 'boy':
+                default:
+                    hairBack = `
+                        <path d="M16 48 Q14 14 50 14 Q86 14 84 48 Z" fill="${fill}" stroke="${stroke}" stroke-width="2.5"/>
+                    `;
+                    hairFront = `
+                        <path d="M22 42 Q32 22 46 28 Q62 18 78 40 Q66 32 50 36 Q34 32 22 42 Z" fill="${fill}" stroke="${stroke}" stroke-width="2"/>
+                    `;
+                    break;
+            }
+
+            return `
+            <svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                ${hairBack}
+                <circle cx="20" cy="54" r="6.5" fill="${skin}" stroke="${line}" stroke-width="2.5"/>
+                <circle cx="80" cy="54" r="6.5" fill="${skin}" stroke="${line}" stroke-width="2.5"/>
+                <ellipse cx="50" cy="54" rx="28" ry="27" fill="${skin}" stroke="${line}" stroke-width="2.8"/>
+                ${hairFront}
+                ${wrinkles}
+                <path d="M35 45 Q40 42 44 45" stroke="#1e293b" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+                <path d="M56 45 Q60 42 65 45" stroke="#1e293b" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+                <circle cx="39" cy="53" r="3" fill="#1e293b"/>
+                <circle cx="61" cy="53" r="3" fill="#1e293b"/>
+                <ellipse cx="30" cy="61" rx="5.5" ry="3.5" fill="${blush}" opacity="0.65"/>
+                <ellipse cx="70" cy="61" rx="5.5" ry="3.5" fill="${blush}" opacity="0.65"/>
+                <path d="M50 56 L48 61 L51 62" stroke="${line}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M40 66 Q50 75 60 66" stroke="${line}" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+            </svg>`;
+        }
+
+        /* =========================================================
+         * 2. State Management & Default Data
+         * ========================================================= */
+        let state = {
+            title: '우리집 가계도',
+            autoAlign: true,
+            people: {},
+            meId: 'me'
+        };
+
+        let view = {
+            scale: 1,
+            x: 0,
+            y: 0,
+            isDragging: false,
+            startX: 0,
+            startY: 0
+        };
+
+        let editingPersonId = null;
+        let selectedPersonId = null;
+        let modalAvatarType = 'boy';
+        let modalHairColor = 'black';
+
+        let dragState = {
+            timer: null,
+            active: false,
+            justDragged: false,
+            rootId: null,
+            groupIds: [],
+            startClientX: 0,
+            startClientY: 0,
+            initialOffsets: {}
+        };
+
+        const historyStack = [];
+        const MAX_HISTORY = 30;
+
+        function pushHistory() {
+            historyStack.push(JSON.stringify(state));
+            if (historyStack.length > MAX_HISTORY) historyStack.shift();
+            updateUndoButton();
+        }
+
+        function updateUndoButton() {
+            const btn = document.getElementById('btn-undo');
+            if (!btn) return;
+            btn.disabled = historyStack.length === 0;
+        }
+
+        function updateAutoAlignButton() {
+            const btn = document.getElementById('btn-auto-align');
+            const textEl = document.getElementById('auto-align-text');
+            const iconEl = document.getElementById('auto-align-icon');
+            if (!btn || !textEl || !iconEl) return;
+            if (state.autoAlign !== false) {
+                btn.className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition flex items-center gap-1.5 cursor-pointer';
+                iconEl.textContent = '🧲';
+                textEl.textContent = '자동 정렬: 켜짐';
+            } else {
+                btn.className = 'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-300 transition flex items-center gap-1.5 cursor-pointer';
+                iconEl.textContent = '✋';
+                textEl.textContent = '자동 정렬: 꺼짐 (자유 배치)';
+            }
+        }
+
+        function toggleAutoAlign() {
+            pushHistory();
+            state.autoAlign = state.autoAlign === false ? true : false;
+            saveState();
+            updateAutoAlignButton();
+            layoutAndRender();
+            if (state.autoAlign) {
+                showToast('자동 정렬이 켜졌습니다. 모든 카드가 깔끔하게 정렬됩니다 🧲');
+            } else {
+                showToast('자유 배치 모드입니다. 카드를 꾹 눌러 원하는 곳에 배치하세요 ✋');
+            }
+        }
+
+        function resetAllOffsets() {
+            pushHistory();
+            Object.values(state.people).forEach(p => {
+                p.offsetX = 0;
+                p.offsetY = 0;
+            });
+            state.autoAlign = true;
+            saveState();
+            updateAutoAlignButton();
+            layoutAndRender();
+            fitToScreen();
+            showToast('모든 가족의 위치를 깔끔하게 다시 정렬했습니다 📐');
+        }
+
+        function undo() {
+            if (historyStack.length === 0) {
+                showToast('더 이상 되돌릴 작업이 없습니다.');
+                return;
+            }
+            const prev = historyStack.pop();
+            state = JSON.parse(prev);
+            selectedPersonId = null;
+            saveState();
+            updateAutoAlignButton();
+            layoutAndRender();
+            updateUndoButton();
+            showToast('이전 상태로 되돌렸습니다 ↩️');
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+                const tag = document.activeElement?.tagName;
+                if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+                e.preventDefault();
+                undo();
+            }
+        });
+
+        /* =========================================================
+         * 3. Data Helpers, Persistence & Generation Layout
+         * ========================================================= */
+        function uid() {
+            return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.warn('localStorage 저장 실패:', e);
+            }
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && parsed.people && Object.keys(parsed.people).length > 0) {
+                        if (parsed.autoAlign === undefined) parsed.autoAlign = true;
+                        state = parsed;
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.warn('localStorage 불러오기 실패:', e);
+            }
+            state = createExampleData();
+            saveState();
+        }
+
+        function createMinimalData() {
+            return {
+                title: '우리집 가계도',
+                autoAlign: true,
+                meId: 'me',
+                people: {
+                    me: {
+                        id: 'me', name: '나', relation: '나', avatar: 'boy',
+                        hairColor: 'black', memo: '', spouseId: null,
+                        fatherId: null, motherId: null, childrenIds: [], gen: 0
+                    }
+                }
+            };
+        }
+
+        function createExampleData() {
+            return {
+                title: '우리집 가계도',
+                autoAlign: true,
+                meId: 'me',
+                people: {
+                    p_gf: { id: 'p_gf', name: '', relation: '할아버지', avatar: 'grandpa', hairColor: 'blue', memo: '', spouseId: 'p_gm', fatherId: null, motherId: null, childrenIds: ['p_aunt', 'p_dad'], gen: -2 },
+                    p_gm: { id: 'p_gm', name: '', relation: '할머니', avatar: 'grandma', hairColor: 'blue', memo: '', spouseId: 'p_gf', fatherId: null, motherId: null, childrenIds: ['p_aunt', 'p_dad'], gen: -2 },
+                    m_gf: { id: 'm_gf', name: '', relation: '외할아버지', avatar: 'grandpa', hairColor: 'white', memo: '', spouseId: 'm_gm', fatherId: null, motherId: null, childrenIds: ['p_mom', 'm_uncle'], gen: -2 },
+                    m_gm: { id: 'm_gm', name: '', relation: '외할머니', avatar: 'grandma', hairColor: 'white', memo: '', spouseId: 'm_gf', fatherId: null, motherId: null, childrenIds: ['p_mom', 'm_uncle'], gen: -2 },
+                    p_aunt: { id: 'p_aunt', name: '', relation: '고모', avatar: 'mom', hairColor: 'blue', memo: '', spouseId: null, fatherId: 'p_gf', motherId: 'p_gm', childrenIds: ['p_cousin'], gen: -1 },
+                    p_dad: { id: 'p_dad', name: '', relation: '아버지', avatar: 'dad', hairColor: 'black', memo: '', spouseId: 'p_mom', fatherId: 'p_gf', motherId: 'p_gm', childrenIds: ['p_sis', 'me'], gen: -1 },
+                    p_mom: { id: 'p_mom', name: '', relation: '어머니', avatar: 'mom', hairColor: 'black', memo: '', spouseId: 'p_dad', fatherId: 'm_gf', motherId: 'm_gm', childrenIds: ['p_sis', 'me'], gen: -1 },
+                    m_uncle: { id: 'm_uncle', name: '', relation: '외삼촌', avatar: 'dad', hairColor: 'gray', memo: '', spouseId: 'm_aunt', fatherId: 'm_gf', motherId: 'm_gm', childrenIds: ['m_c1', 'm_c2'], gen: -1 },
+                    m_aunt: { id: 'm_aunt', name: '', relation: '외숙모', avatar: 'mom', hairColor: 'gray', memo: '', spouseId: 'm_uncle', fatherId: null, motherId: null, childrenIds: ['m_c1', 'm_c2'], gen: -1 },
+                    p_cousin: { id: 'p_cousin', name: '', relation: '고종사촌(형)', avatar: 'young_boy', hairColor: 'blue', memo: '', spouseId: null, fatherId: null, motherId: 'p_aunt', childrenIds: [], gen: 0 },
+                    p_sis: { id: 'p_sis', name: '', relation: '누나', avatar: 'girl', hairColor: 'black', memo: '', spouseId: null, fatherId: 'p_dad', motherId: 'p_mom', childrenIds: [], gen: 0 },
+                    me: { id: 'me', name: '나', relation: '나', avatar: 'boy', hairColor: 'black', memo: '', spouseId: null, fatherId: 'p_dad', motherId: 'p_mom', childrenIds: [], gen: 0 },
+                    m_c1: { id: 'm_c1', name: '', relation: '이종사촌(동생)', avatar: 'young_girl', hairColor: 'gray', memo: '', spouseId: null, fatherId: 'm_uncle', motherId: 'm_aunt', childrenIds: [], gen: 0 },
+                    m_c2: { id: 'm_c2', name: '', relation: '이종사촌(동생)', avatar: 'young_boy', hairColor: 'gray', memo: '', spouseId: null, fatherId: 'm_uncle', motherId: 'm_aunt', childrenIds: [], gen: 0 }
+                }
+            };
+        }
+
+        function computeGenerations() {
+            const people = state.people;
+            const ids = Object.keys(people);
+            const assigned = {};
+            const startId = people[state.meId] ? state.meId : ids[0];
+
+            if (startId) {
+                const queue = [{ id: startId, gen: 0 }];
+                assigned[startId] = 0;
+
+                while (queue.length > 0) {
+                    const { id, gen } = queue.shift();
+                    const p = people[id];
+                    if (!p) continue;
+
+                    if (p.spouseId && people[p.spouseId] && assigned[p.spouseId] === undefined) {
+                        assigned[p.spouseId] = gen;
+                        queue.push({ id: p.spouseId, gen });
+                    }
+                    if (p.fatherId && people[p.fatherId] && assigned[p.fatherId] === undefined) {
+                        assigned[p.fatherId] = gen - 1;
+                        queue.push({ id: p.fatherId, gen: gen - 1 });
+                    }
+                    if (p.motherId && people[p.motherId] && assigned[p.motherId] === undefined) {
+                        assigned[p.motherId] = gen - 1;
+                        queue.push({ id: p.motherId, gen: gen - 1 });
+                    }
+                    (p.childrenIds || []).forEach(cid => {
+                        if (people[cid] && assigned[cid] === undefined) {
+                            assigned[cid] = gen + 1;
+                            queue.push({ id: cid, gen: gen + 1 });
+                        }
+                    });
+                    // Keep parentless siblings in the same generation
+                    if (p.siblingGroupId) {
+                        ids.forEach(otherId => {
+                            if (people[otherId]?.siblingGroupId === p.siblingGroupId && assigned[otherId] === undefined) {
+                                assigned[otherId] = gen;
+                                queue.push({ id: otherId, gen });
+                            }
+                        });
+                    }
+                }
+            }
+
+            ids.forEach(id => {
+                if (assigned[id] === undefined) {
+                    assigned[id] = people[id].gen || 0;
+                }
+            });
+
+            let minGen = Infinity, maxGen = -Infinity;
+            const byGen = {};
+            ids.forEach(id => {
+                const g = assigned[id];
+                people[id].gen = g;
+                if (g < minGen) minGen = g;
+                if (g > maxGen) maxGen = g;
+                if (!byGen[g]) byGen[g] = [];
+                byGen[g].push(id);
+            });
+
+            return { minGen, maxGen, byGen };
+        }
+
+        function layoutAndRender() {
+            const people = state.people;
+            document.getElementById('tree-title-text').textContent = state.title || '우리집 가계도';
+
+            const { minGen, maxGen, byGen } = computeGenerations();
+            const positions = {};
+            const genLevels = [];
+            for (let g = minGen; g <= maxGen; g++) genLevels.push(g);
+
+            const BRANCH_GAP = SIBLING_GAP + 20;
+            const unitWidths = (unit) => unit.length === 2 ? CARD_W * 2 + COUPLE_GAP : CARD_W;
+
+            // 1. Build units (couples or singles) per generation & order by parent position
+            const unitsByGen = {};
+            const personToUnitIdx = {};
+
+            genLevels.forEach((g, idx) => {
+                const ids = byGen[g] || [];
+                const visited = new Set();
+                const units = [];
+
+                ids.forEach(id => {
+                    if (visited.has(id)) return;
+                    const p = people[id];
+                    if (p.spouseId && people[p.spouseId] && people[p.spouseId].gen === g && !visited.has(p.spouseId)) {
+                        visited.add(id);
+                        visited.add(p.spouseId);
+                        units.push([id, p.spouseId]);
+                    } else {
+                        visited.add(id);
+                        units.push([id]);
+                    }
+                });
+
+                if (idx > 0) {
+                    const prevGen = genLevels[idx - 1];
+                    const getPersonParentOrder = (pid) => {
+                        const p = people[pid];
+                        if (!p) return null;
+                        const orders = [];
+                        if (p.fatherId && personToUnitIdx[p.fatherId] !== undefined && people[p.fatherId]?.gen === prevGen) {
+                            orders.push(personToUnitIdx[p.fatherId]);
+                        }
+                        if (p.motherId && personToUnitIdx[p.motherId] !== undefined && people[p.motherId]?.gen === prevGen) {
+                            orders.push(personToUnitIdx[p.motherId]);
+                        }
+                        return orders.length > 0 ? orders.reduce((a, b) => a + b, 0) / orders.length : null;
+                    };
+
+                    // Order spouses inside a couple so left-side parent's child sits on the left
+                    units.forEach(unit => {
+                        if (unit.length === 2) {
+                            const o0 = getPersonParentOrder(unit[0]);
+                            const o1 = getPersonParentOrder(unit[1]);
+                            if (o0 !== null && o1 !== null && o0 > o1) {
+                                [unit[0], unit[1]] = [unit[1], unit[0]];
+                            }
+                        }
+                    });
+
+                    const getUnitParentOrder = (unit) => {
+                        const vals = unit.map(getPersonParentOrder).filter(v => v !== null);
+                        return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 99999;
+                    };
+
+                    const indexed = units.map((u, originalIdx) => ({ u, originalIdx, order: getUnitParentOrder(u) }));
+                    indexed.sort((a, b) => a.order !== b.order ? a.order - b.order : a.originalIdx - b.originalIdx);
+                    units.length = 0;
+                    indexed.forEach(item => units.push(item.u));
+                }
+
+                units.forEach((u, uIdx) => {
+                    u.forEach(pid => { personToUnitIdx[pid] = uIdx; });
+                });
+                unitsByGen[g] = units;
+            });
+
+            // 2. Bottom-Up Horizontal Layout (auto-expands left/right so lines never cross)
+            const unitRects = {};
+
+            const getParentKeyForUnit = (unit, prevGen) => {
+                const keys = [];
+                unit.forEach(pid => {
+                    const p = people[pid];
+                    if (p?.fatherId && people[p.fatherId]?.gen === prevGen) keys.push(personToUnitIdx[p.fatherId]);
+                    if (p?.motherId && people[p.motherId]?.gen === prevGen) keys.push(personToUnitIdx[p.motherId]);
+                });
+                return keys.length > 0 ? keys.sort((a, b) => a - b).join(',') : 'none';
+            };
+
+            const bottomGen = genLevels[genLevels.length - 1];
+            const bottomUnits = unitsByGen[bottomGen] || [];
+            unitRects[bottomGen] = [];
+            let curX = 0;
+            let prevParentKey = null;
+            bottomUnits.forEach((unit, i) => {
+                const w = unitWidths(unit);
+                const pKey = genLevels.length > 1 ? getParentKeyForUnit(unit, genLevels[genLevels.length - 2]) : 'none';
+                if (i > 0) {
+                    curX += (pKey !== prevParentKey ? BRANCH_GAP : SIBLING_GAP);
+                }
+                unitRects[bottomGen].push({ unit, startX: curX, w });
+                curX += w;
+                prevParentKey = pKey;
+            });
+
+            const getPersonCenterX = (pid) => {
+                const p = people[pid];
+                if (!p) return null;
+                const rects = unitRects[p.gen];
+                if (!rects) return null;
+                const uIdx = personToUnitIdx[pid];
+                const r = rects[uIdx];
+                if (!r) return null;
+                if (r.unit.length === 2) {
+                    return r.unit[0] === pid ? r.startX + CARD_W / 2 : r.startX + CARD_W + COUPLE_GAP + CARD_W / 2;
+                }
+                return r.startX + CARD_W / 2;
+            };
+
+            // Shift descendants right when an upper parent unit needs more horizontal space
+            const shiftSubtreeRight = (startGenIdx, fromUnitIdx, deltaX) => {
+                if (deltaX <= 0) return;
+                let activeParentUnitIndices = new Set();
+                const parentUnits = unitsByGen[genLevels[startGenIdx]] || [];
+                for (let ui = fromUnitIdx; ui < parentUnits.length; ui++) {
+                    activeParentUnitIndices.add(ui);
+                }
+
+                for (let gi = startGenIdx + 1; gi < genLevels.length; gi++) {
+                    const g = genLevels[gi];
+                    const prevG = genLevels[gi - 1];
+                    const rects = unitRects[g];
+                    if (!rects || rects.length === 0) break;
+
+                    let firstShiftIdx = -1;
+                    for (let ui = 0; ui < rects.length; ui++) {
+                        const unit = rects[ui].unit;
+                        const pUnitIndices = [];
+                        unit.forEach(pid => {
+                            const p = people[pid];
+                            if (p?.fatherId && people[p.fatherId]?.gen === prevG) pUnitIndices.push(personToUnitIdx[p.fatherId]);
+                            if (p?.motherId && people[p.motherId]?.gen === prevG) pUnitIndices.push(personToUnitIdx[p.motherId]);
+                        });
+                        if (pUnitIndices.length > 0 && pUnitIndices.every(idx => activeParentUnitIndices.has(idx))) {
+                            firstShiftIdx = ui;
+                            break;
+                        }
+                    }
+
+                    if (firstShiftIdx === -1) break;
+
+                    const nextActive = new Set();
+                    for (let ui = firstShiftIdx; ui < rects.length; ui++) {
+                        rects[ui].startX += deltaX;
+                        nextActive.add(ui);
+                    }
+                    activeParentUnitIndices = nextActive;
+                }
+            };
+
+            for (let gi = genLevels.length - 2; gi >= 0; gi--) {
+                const g = genLevels[gi];
+                const nextG = genLevels[gi + 1];
+                const units = unitsByGen[g] || [];
+                unitRects[g] = [];
+
+                units.forEach((unit, uIdx) => {
+                    const w = unitWidths(unit);
+                    const childXs = [];
+                    unit.forEach(pid => {
+                        const p = people[pid];
+                        (p.childrenIds || []).forEach(cid => {
+                            if (people[cid] && people[cid].gen === nextG) {
+                                const cx = getPersonCenterX(cid);
+                                if (cx !== null) childXs.push(cx);
+                            }
+                        });
+                    });
+
+                    let desiredStartX;
+                    if (childXs.length > 0) {
+                        const minCX = Math.min(...childXs);
+                        const maxCX = Math.max(...childXs);
+                        desiredStartX = (minCX + maxCX) / 2 - w / 2;
+                    } else if (uIdx > 0) {
+                        const prev = unitRects[g][uIdx - 1];
+                        desiredStartX = prev.startX + prev.w + SIBLING_GAP;
+                    } else {
+                        desiredStartX = 0;
+                    }
+
+                    if (uIdx > 0) {
+                        const prev = unitRects[g][uIdx - 1];
+                        const pKeyCurr = gi > 0 ? getParentKeyForUnit(unit, genLevels[gi - 1]) : 'none';
+                        const pKeyPrev = gi > 0 ? getParentKeyForUnit(prev.unit, genLevels[gi - 1]) : 'none';
+                        const minGap = (pKeyCurr !== pKeyPrev) ? BRANCH_GAP : SIBLING_GAP;
+                        const minStart = prev.startX + prev.w + minGap;
+
+                        if (desiredStartX < minStart) {
+                            const push = minStart - desiredStartX;
+                            desiredStartX = minStart;
+                            if (childXs.length > 0) {
+                                shiftSubtreeRight(gi, uIdx, push);
+                            }
+                        }
+                    }
+
+                    unitRects[g].push({ unit, startX: desiredStartX, w });
+                });
+            }
+
+            // Assign base X coordinates
+            genLevels.forEach(g => {
+                (unitRects[g] || []).forEach(r => {
+                    if (r.unit.length === 2) {
+                        const [a, b] = r.unit;
+                        positions[a] = { x: r.startX, y: 0 };
+                        positions[b] = { x: r.startX + CARD_W + COUPLE_GAP, y: 0 };
+                    } else {
+                        const a = r.unit[0];
+                        positions[a] = { x: r.startX, y: 0 };
+                    }
+                });
+            });
+
+            // 3. Dynamic Vertical Spacing (auto-expands up/down if horizontal bars need multiple tiers)
+            const rawParentGroups = {};
+            Object.values(people).forEach(child => {
+                const f = child.fatherId && people[child.fatherId] ? child.fatherId : null;
+                const m = child.motherId && people[child.motherId] ? child.motherId : null;
+                if (!f && !m) return;
+                const key = [f || '', m || ''].sort().join('|');
+                if (!rawParentGroups[key]) {
+                    rawParentGroups[key] = { f, m, childGen: child.gen, children: [] };
+                }
+                rawParentGroups[key].children.push(child.id);
+            });
+
+            const groupsByChildGen = {};
+            Object.entries(rawParentGroups).forEach(([key, grp]) => {
+                const validChildren = grp.children.filter(cid => positions[cid]);
+                if (validChildren.length === 0) return;
+                let px;
+                if (grp.f && grp.m && positions[grp.f] && positions[grp.m]) {
+                    px = (positions[grp.f].x + CARD_W / 2 + positions[grp.m].x + CARD_W / 2) / 2;
+                } else {
+                    const sid = grp.f || grp.m;
+                    px = positions[sid].x + CARD_W / 2;
+                }
+                const xs = validChildren.map(cid => positions[cid].x + CARD_W / 2).concat([px]);
+                grp._minBarX = Math.min(...xs);
+                grp._maxBarX = Math.max(...xs);
+                if (!groupsByChildGen[grp.childGen]) groupsByChildGen[grp.childGen] = [];
+                groupsByChildGen[grp.childGen].push({ key, grp });
+            });
+
+            const maxBarLevelByGap = {};
+            Object.entries(groupsByChildGen).forEach(([cGen, list]) => {
+                const placedBars = [];
+                let maxLvl = 0;
+                list.forEach(({ grp }) => {
+                    let lvl = 0;
+                    while (placedBars.some(b =>
+                        b.lvl === lvl &&
+                        !(grp._maxBarX + 12 < b.minX || grp._minBarX - 12 > b.maxX)
+                    )) {
+                        lvl++;
+                    }
+                    placedBars.push({ lvl, minX: grp._minBarX, maxX: grp._maxBarX });
+                    if (lvl > maxLvl) maxLvl = lvl;
+                });
+                maxBarLevelByGap[cGen] = maxLvl;
+            });
+
+            const genY = {};
+            let curY = 0;
+            genLevels.forEach((g, idx) => {
+                if (idx > 0) {
+                    const extraLevels = maxBarLevelByGap[g] || 0;
+                    curY += CARD_H + GEN_GAP + extraLevels * 18;
+                }
+                genY[g] = curY;
+            });
+
+            Object.keys(positions).forEach(id => {
+                positions[id].y = genY[people[id].gen] || 0;
+            });
+
+            // Only apply manual drag offsets when Auto-Align is turned OFF
+            if (state.autoAlign === false) {
+                Object.keys(positions).forEach(id => {
+                    const p = people[id];
+                    if (p) {
+                        positions[id].x += (p.offsetX || 0);
+                        positions[id].y += (p.offsetY || 0);
+                    }
+                });
+            }
+
+            let minX = Infinity, maxX = -Infinity, maxY = 0;
+            Object.values(positions).forEach(pos => {
+                if (pos.x < minX) minX = pos.x;
+                if (pos.x + CARD_W > maxX) maxX = pos.x + CARD_W;
+                if (pos.y + CARD_H > maxY) maxY = pos.y + CARD_H;
+            });
+            if (!isFinite(minX)) minX = 0;
+            let minY = Infinity;
+            Object.values(positions).forEach(pos => {
+                if (pos.y < minY) minY = pos.y;
+            });
+            if (!isFinite(minY)) minY = 0;
+            if (minY < 0) {
+                Object.values(positions).forEach(pos => { pos.y -= minY; });
+                maxY -= minY;
+            }
+            Object.values(positions).forEach(pos => { pos.x -= minX; });
+            const stageW = Math.max(400, maxX - minX);
+            const stageH = Math.max(200, maxY);
+
+            const stage = document.getElementById('tree-stage');
+            stage.style.width = stageW + 'px';
+            stage.style.height = stageH + 'px';
+
+            const svg = document.getElementById('tree-lines');
+            svg.setAttribute('width', stageW);
+            svg.setAttribute('height', stageH);
+            svg.innerHTML = '';
+
+            const nodesEl = document.getElementById('tree-nodes');
+            nodesEl.innerHTML = '';
+
+            const drawLine = (x1, y1, x2, y2, dashed = false) => {
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.setAttribute('x1', x1);
+                line.setAttribute('y1', y1);
+                line.setAttribute('x2', x2);
+                line.setAttribute('y2', y2);
+                line.setAttribute('stroke', dashed ? '#64748b' : '#334155');
+                line.setAttribute('stroke-width', dashed ? '2.4' : '2.6');
+                line.setAttribute('stroke-linecap', 'round');
+                if (dashed) {
+                    line.setAttribute('stroke-dasharray', '6 4');
+                }
+                svg.appendChild(line);
+            };
+
+            const drawnCouples = new Set();
+            Object.values(people).forEach(p => {
+                if (p.spouseId && people[p.spouseId]) {
+                    const key = [p.id, p.spouseId].sort().join('_');
+                    if (drawnCouples.has(key)) return;
+                    drawnCouples.add(key);
+                    const p1 = positions[p.id];
+                    const p2 = positions[p.spouseId];
+                    if (!p1 || !p2) return;
+                    const left = p1.x < p2.x ? p1 : p2;
+                    const right = p1.x < p2.x ? p2 : p1;
+                    const cy = left.y + 42;
+                    drawLine(left.x + CARD_W - 12, cy, right.x + 12, cy);
+                }
+            });
+
+            const parentGroups = {};
+            Object.values(people).forEach(child => {
+                const f = child.fatherId && people[child.fatherId] ? child.fatherId : null;
+                const m = child.motherId && people[child.motherId] ? child.motherId : null;
+                if (!f && !m) return;
+
+                const key = [f || '', m || ''].sort().join('|');
+                if (!parentGroups[key]) {
+                    let px, py;
+                    if (f && m) {
+                        const pf = positions[f], pm = positions[m];
+                        px = (pf.x + CARD_W / 2 + pm.x + CARD_W / 2) / 2;
+                        py = pf.y + 42;
+                    } else {
+                        const singleId = f || m;
+                        const ps = positions[singleId];
+                        px = ps.x + CARD_W / 2;
+                        py = ps.y + (people[singleId]?.memo?.trim() ? CARD_H - 2 : 136);
+                    }
+                    parentGroups[key] = { px, py, children: [] };
+                }
+                parentGroups[key].children.push(child.id);
+            });
+
+            Object.values(parentGroups).forEach(group => {
+                if (group.children.length === 0) return;
+                const childPoints = group.children
+                    .filter(cid => positions[cid])
+                    .map(cid => ({
+                        x: positions[cid].x + CARD_W / 2,
+                        y: positions[cid].y + 2
+                    }));
+                if (childPoints.length === 0) return;
+
+                const targetY = childPoints[0].y;
+                const allX = childPoints.map(pt => pt.x).concat([group.px]);
+                group._childPoints = childPoints;
+                group._targetY = targetY;
+                group._minBarX = Math.min(...allX);
+                group._maxBarX = Math.max(...allX);
+                group._barY = targetY - 26;
+            });
+
+            const groupList = Object.values(parentGroups).filter(g => g._childPoints && g._childPoints.length > 0);
+            const usedBars = [];
+            groupList.forEach(group => {
+                let barY = group._targetY - 26;
+                let conflict = true;
+                while (conflict) {
+                    conflict = usedBars.some(b =>
+                        Math.abs(b.targetY - group._targetY) < 10 &&
+                        Math.abs(b.barY - barY) < 12 &&
+                        !(group._maxBarX + 12 < b.minBarX || group._minBarX - 12 > b.maxBarX)
+                    );
+                    if (conflict) barY -= 16;
+                }
+                group._barY = barY;
+                usedBars.push({ targetY: group._targetY, barY, minBarX: group._minBarX, maxBarX: group._maxBarX });
+            });
+
+            groupList.forEach(group => {
+                const barY = group._barY;
+                drawLine(group.px, group.py, group.px, barY);
+                drawLine(group._minBarX, barY, group._maxBarX, barY);
+                group._childPoints.forEach(pt => {
+                    drawLine(pt.x, barY, pt.x, pt.y);
+                });
+            });
+
+            // Draw dashed overhead bracket lines for siblings whose parents were deleted or not added
+            const siblingGroups = {};
+            Object.values(people).forEach(p => {
+                if (!p.siblingGroupId || !positions[p.id]) return;
+                if (!siblingGroups[p.siblingGroupId]) siblingGroups[p.siblingGroupId] = [];
+                siblingGroups[p.siblingGroupId].push(p);
+            });
+
+            Object.values(siblingGroups).forEach(members => {
+                if (members.length < 2) return;
+
+                // Skip if all members already share an existing parent (solid tree line already connects them)
+                const firstFather = members[0].fatherId && people[members[0].fatherId] ? members[0].fatherId : null;
+                const firstMother = members[0].motherId && people[members[0].motherId] ? members[0].motherId : null;
+                const allShareFather = firstFather && members.every(m => m.fatherId === firstFather);
+                const allShareMother = firstMother && members.every(m => m.motherId === firstMother);
+                if (allShareFather || allShareMother) return;
+
+                const pts = members.map(m => ({
+                    x: positions[m.id].x + CARD_W / 2,
+                    y: positions[m.id].y + 2
+                }));
+                const targetY = Math.min(...pts.map(pt => pt.y));
+                const minBarX = Math.min(...pts.map(pt => pt.x));
+                const maxBarX = Math.max(...pts.map(pt => pt.x));
+
+                let barY = targetY - 22;
+                let conflict = true;
+                while (conflict) {
+                    conflict = usedBars.some(b =>
+                        Math.abs(b.barY - barY) < 12 &&
+                        !(maxBarX + 12 < b.minBarX || minBarX - 12 > b.maxBarX)
+                    );
+                    if (conflict) barY -= 14;
+                }
+                usedBars.push({ targetY, barY, minBarX, maxBarX });
+
+                drawLine(minBarX, barY, maxBarX, barY, true);
+                pts.forEach(pt => {
+                    drawLine(pt.x, barY, pt.x, pt.y, true);
+                });
+            });
+
+            Object.values(people).forEach(p => {
+                const pos = positions[p.id];
+                if (!pos) return;
+                const isMe = p.id === state.meId;
+                const isSelected = p.id === selectedPersonId;
+
+                const card = document.createElement('div');
+                card.className = `person-card ${isMe ? 'is-me' : ''} ${isSelected ? 'active-card' : ''} absolute flex flex-col items-center cursor-pointer group`;
+                card.style.left = pos.x + 'px';
+                card.style.top = pos.y + 'px';
+                card.style.width = CARD_W + 'px';
+                card.style.height = CARD_H + 'px';
+                card.dataset.personId = p.id;
+
+                if (dragState.active && dragState.groupIds.includes(p.id)) {
+                    card.classList.add(p.id === dragState.rootId ? 'dragging-group' : 'dragging-child');
+                }
+
+                const onPressStart = (clientX, clientY, e) => {
+                    if (e.target.closest('.add-btn') || e.target.closest('.del-corner-btn') || e.target.closest('.name-box')) return;
+                    clearTimeout(dragState.timer);
+                    dragState.startClientX = clientX;
+                    dragState.startClientY = clientY;
+                    dragState.justDragged = false;
+                    dragState.timer = setTimeout(() => {
+                        startGroupDrag(p.id, clientX, clientY);
+                    }, 220);
+                };
+
+                card.addEventListener('mousedown', (e) => {
+                    if (e.button !== 0) return;
+                    onPressStart(e.clientX, e.clientY, e);
+                });
+                card.addEventListener('touchstart', (e) => {
+                    if (e.touches.length !== 1) return;
+                    onPressStart(e.touches[0].clientX, e.touches[0].clientY, e);
+                }, { passive: true });
+
+                card.onclick = (e) => {
+                    if (dragState.justDragged) {
+                        dragState.justDragged = false;
+                        return;
+                    }
+                    if (e.target.closest('.add-btn') || e.target.closest('.del-corner-btn') || e.target.closest('.name-box')) return;
+                    selectedPersonId = p.id;
+                    document.querySelectorAll('.person-card.active-card').forEach(el => el.classList.remove('active-card'));
+                    card.classList.add('active-card');
+                    openEditModal(p.id);
+                };
+
+                const deleteCornerBtn = !isMe
+                    ? `<button class="del-corner-btn" title="이 구성원 삭제" onclick="event.stopPropagation(); requestDeleteMember('${p.id}')">×</button>`
+                    : '';
+
+                const memoText = (p.memo || '').trim();
+                const memoHtml = memoText
+                    ? `<div class="memo-wrap" title="${escapeHtml(memoText)}">
+                           <div class="memo-badge">${escapeHtml(memoText)}</div>
+                           <div class="memo-tooltip">${escapeHtml(memoText)}</div>
+                       </div>`
+                    : '';
+
+                card.innerHTML = `
+                    ${deleteCornerBtn}
+                    <button class="add-btn bg-sky-500 text-white -top-3.5 left-1/2 -translate-x-1/2"
+                            title="부모님 추가" onclick="event.stopPropagation(); quickAddRelative('${p.id}', 'parent')">+</button>
+                    <button class="add-btn bg-purple-500 text-white top-9 -left-3"
+                            title="같은 촌수(형제·자매/고모/삼촌 등) 추가" onclick="event.stopPropagation(); quickAddRelative('${p.id}', 'sibling')">+</button>
+                    <button class="add-btn bg-emerald-500 text-white top-9 -right-3"
+                            title="배우자 또는 형제·자매 추가" onclick="event.stopPropagation(); quickAddRelative('${p.id}', 'side')">+</button>
+                    <button class="add-btn bg-amber-500 text-white -bottom-3.5 left-1/2 -translate-x-1/2"
+                            title="자녀 추가" onclick="event.stopPropagation(); quickAddRelative('${p.id}', 'child')">+</button>
+
+                    <div class="w-[80px] h-[80px] flex items-center justify-center">
+                        ${renderAvatarSVG(p.avatar, p.hairColor, 78)}
+                    </div>
+                    <div class="text-xs font-bold ${isMe ? 'text-blue-600' : 'text-slate-700'} mt-0.5 truncate max-w-full px-1">
+                        ${escapeHtml(p.relation || '')}
+                    </div>
+                    <input type="text"
+                           class="name-box w-[96px] h-[32px] mt-1 px-1.5 text-sm font-bold text-slate-800 rounded-sm"
+                           value="${escapeHtml(p.name || '')}"
+                           placeholder="이름 입력"
+                           aria-label="${escapeHtml(p.relation || '가족')} 이름"
+                           onclick="event.stopPropagation();"
+                           onfocus="this.dataset.prev = this.value; this.closest('.person-card').classList.add('active-card');"
+                           onblur="commitInlineName('${p.id}', this)"
+                           onkeydown="handleInlineNameKey(event, this)" />
+                    ${memoHtml}
+                `;
+
+                nodesEl.appendChild(card);
+            });
+        }
+
+        function handleInlineNameKey(e, inputEl) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                inputEl.blur();
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                inputEl.value = inputEl.dataset.prev || '';
+                inputEl.blur();
+            }
+        }
+
+        /* =========================================================
+         * 3-1. Group Drag (Long-Press to Move Family Branch)
+         * ========================================================= */
+        function collectSubtreeIds(rootId) {
+            const people = state.people;
+            const visited = new Set();
+            const queue = [rootId];
+            while (queue.length > 0) {
+                const id = queue.shift();
+                if (!id || visited.has(id) || !people[id]) continue;
+                visited.add(id);
+                const p = people[id];
+                if (p.spouseId && people[p.spouseId] && !visited.has(p.spouseId)) {
+                    queue.push(p.spouseId);
+                }
+                (p.childrenIds || []).forEach(cid => {
+                    if (people[cid] && !visited.has(cid)) {
+                        queue.push(cid);
+                    }
+                });
+            }
+            return Array.from(visited);
+        }
+
+        function startGroupDrag(rootId, clientX, clientY) {
+            const groupIds = collectSubtreeIds(rootId);
+            if (groupIds.length === 0) return;
+
+            pushHistory();
+            // Switch to manual/free placement mode when dragging
+            if (state.autoAlign !== false) {
+                state.autoAlign = false;
+                updateAutoAlignButton();
+            }
+
+            dragState.active = true;
+            dragState.justDragged = true;
+            dragState.rootId = rootId;
+            dragState.groupIds = groupIds;
+            dragState.startClientX = clientX;
+            dragState.startClientY = clientY;
+            dragState.initialOffsets = {};
+            groupIds.forEach(id => {
+                const p = state.people[id];
+                dragState.initialOffsets[id] = {
+                    x: p.offsetX || 0,
+                    y: p.offsetY || 0
+                };
+            });
+
+            document.querySelectorAll('.person-card').forEach(el => {
+                const id = el.dataset.personId;
+                if (id === rootId) el.classList.add('dragging-group');
+                else if (groupIds.includes(id)) el.classList.add('dragging-child');
+            });
+            showToast(`가족 ${groupIds.length}명 자유 배치 이동 중...`);
+        }
+
+        function moveGroupDrag(clientX, clientY) {
+            if (!dragState.active) return;
+            const dx = (clientX - dragState.startClientX) / view.scale;
+            const dy = (clientY - dragState.startClientY) / view.scale;
+
+            dragState.groupIds.forEach(id => {
+                const p = state.people[id];
+                const init = dragState.initialOffsets[id];
+                if (!p || !init) return;
+                p.offsetX = Math.round(init.x + dx);
+                p.offsetY = Math.round(init.y + dy);
+            });
+            layoutAndRender();
+        }
+
+        function endGroupDrag() {
+            clearTimeout(dragState.timer);
+            dragState.timer = null;
+            if (!dragState.active) return;
+            dragState.active = false;
+            saveState();
+            layoutAndRender();
+            setTimeout(() => { dragState.justDragged = false; }, 50);
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            if (dragState.active) {
+                moveGroupDrag(e.clientX, e.clientY);
+            } else if (dragState.timer) {
+                const dist = Math.hypot(e.clientX - dragState.startClientX, e.clientY - dragState.startClientY);
+                if (dist > 8) {
+                    clearTimeout(dragState.timer);
+                    dragState.timer = null;
+                }
+            }
+        });
+        window.addEventListener('mouseup', () => { endGroupDrag(); });
+        window.addEventListener('touchmove', (e) => {
+            if (dragState.active && e.touches.length === 1) {
+                e.preventDefault();
+                moveGroupDrag(e.touches[0].clientX, e.touches[0].clientY);
+            } else if (dragState.timer && e.touches.length === 1) {
+                const dist = Math.hypot(e.touches[0].clientX - dragState.startClientX, e.touches[0].clientY - dragState.startClientY);
+                if (dist > 10) {
+                    clearTimeout(dragState.timer);
+                    dragState.timer = null;
+                }
+            }
+        }, { passive: false });
+        window.addEventListener('touchend', () => { endGroupDrag(); });
+        window.addEventListener('touchcancel', () => { endGroupDrag(); });
+
+        /* =========================================================
+         * 4. Utility Helpers & Quick Add Relative
+         * ========================================================= */
+        function escapeHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, (m) => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[m]));
+        }
+
+        function commitInlineName(personId, inputEl) {
+            const p = state.people[personId];
+            if (!p) return;
+            const next = inputEl.value.trim();
+            const prev = inputEl.dataset.prev || '';
+            if (next !== prev) {
+                pushHistory();
+                p.name = next;
+                saveState();
+                showToast('이름이 저장되었습니다 ✨');
+            }
+            const card = inputEl.closest('.person-card');
+            if (card && selectedPersonId !== personId) {
+                card.classList.remove('active-card');
+            }
+        }
+
+        function quickAddRelative(personId, dir) {
+            const p = state.people[personId];
+            if (!p) return;
+
+            if (dir === 'parent') {
+                if (p.fatherId && p.motherId) {
+                    showToast('이미 부모님이 모두 등록되어 있습니다.');
+                    return;
+                }
+                pushHistory();
+                if (!p.fatherId) {
+                    const id = uid();
+                    const isGrand = p.gen <= -1;
+                    state.people[id] = {
+                        id, name: '', relation: isGrand ? '할아버지' : '아버지',
+                        avatar: isGrand ? 'grandpa' : 'dad',
+                        hairColor: p.hairColor, memo: '',
+                        spouseId: p.motherId || null,
+                        fatherId: null, motherId: null, childrenIds: [p.id], gen: p.gen - 1
+                    };
+                    p.fatherId = id;
+                    if (p.motherId && state.people[p.motherId]) {
+                        state.people[p.motherId].spouseId = id;
+                    }
+                    saveState();
+                    layoutAndRender();
+                    openEditModal(id, '부모님 추가');
+                } else {
+                    const id = uid();
+                    const isGrand = p.gen <= -1;
+                    state.people[id] = {
+                        id, name: '', relation: isGrand ? '할머니' : '어머니',
+                        avatar: isGrand ? 'grandma' : 'mom',
+                        hairColor: p.hairColor, memo: '',
+                        spouseId: p.fatherId || null,
+                        fatherId: null, motherId: null, childrenIds: [p.id], gen: p.gen - 1
+                    };
+                    p.motherId = id;
+                    if (p.fatherId && state.people[p.fatherId]) {
+                        state.people[p.fatherId].spouseId = id;
+                    }
+                    saveState();
+                    layoutAndRender();
+                    openEditModal(id, '부모님 추가');
+                }
+            } else if (dir === 'sibling') {
+                pushHistory();
+                const id = uid();
+                if (!p.siblingGroupId) p.siblingGroupId = 'sg_' + uid();
+                const isAuntOrDad = ['아버지', '고모', '큰아버지', '작은아버지', '삼촌'].includes(p.relation);
+                const defaultRel = isAuntOrDad ? '고모' : (['어머니', '외삼촌', '이모'].includes(p.relation) ? '이모' : '형제/자매');
+                const defaultAvatar = (defaultRel === '고모' || defaultRel === '이모') ? 'mom' : 'young_girl';
+
+                state.people[id] = {
+                    id, name: '', relation: defaultRel, avatar: defaultAvatar,
+                    hairColor: p.hairColor, memo: '', spouseId: null,
+                    fatherId: p.fatherId || null, motherId: p.motherId || null,
+                    siblingGroupId: p.siblingGroupId, childrenIds: [], gen: p.gen
+                };
+                if (p.fatherId && state.people[p.fatherId]) {
+                    state.people[p.fatherId].childrenIds.push(id);
+                }
+                if (p.motherId && state.people[p.motherId]) {
+                    state.people[p.motherId].childrenIds.push(id);
+                }
+                saveState();
+                layoutAndRender();
+                openEditModal(id, '같은 촌수 가족 추가');
+            } else if (dir === 'side') {
+                if (!p.spouseId) {
+                    pushHistory();
+                    const id = uid();
+                    const isMale = ['grandpa', 'dad', 'boy', 'young_boy'].includes(p.avatar);
+                    state.people[id] = {
+                        id, name: '', relation: '배우자',
+                        avatar: isMale ? 'mom' : 'dad',
+                        hairColor: p.hairColor, memo: '',
+                        spouseId: p.id, fatherId: null, motherId: null,
+                        childrenIds: [...(p.childrenIds || [])], gen: p.gen
+                    };
+                    p.spouseId = id;
+                    (p.childrenIds || []).forEach(cid => {
+                        const c = state.people[cid];
+                        if (!c) return;
+                        if (!c.fatherId && !isMale) c.fatherId = id;
+                        if (!c.motherId && isMale) c.motherId = id;
+                    });
+                    saveState();
+                    layoutAndRender();
+                    openEditModal(id, '배우자 추가');
+                } else {
+                    pushHistory();
+                    const id = uid();
+                    if (!p.siblingGroupId) p.siblingGroupId = 'sg_' + uid();
+                    const isAuntOrDad = ['아버지', '고모', '큰아버지', '작은아버지', '삼촌'].includes(p.relation);
+                    const defaultRel = isAuntOrDad ? '고모' : (['어머니', '외삼촌', '이모'].includes(p.relation) ? '이모' : '형제/자매');
+                    const defaultAvatar = (defaultRel === '고모' || defaultRel === '이모') ? 'mom' : 'young_girl';
+
+                    state.people[id] = {
+                        id, name: '', relation: defaultRel, avatar: defaultAvatar,
+                        hairColor: p.hairColor, memo: '', spouseId: null,
+                        fatherId: p.fatherId || null, motherId: p.motherId || null,
+                        siblingGroupId: p.siblingGroupId, childrenIds: [], gen: p.gen
+                    };
+                    if (p.fatherId && state.people[p.fatherId]) {
+                        state.people[p.fatherId].childrenIds.push(id);
+                    }
+                    if (p.motherId && state.people[p.motherId]) {
+                        state.people[p.motherId].childrenIds.push(id);
+                    }
+                    saveState();
+                    layoutAndRender();
+                    openEditModal(id, '형제·자매(고모/삼촌 등) 추가');
+                }
+            } else if (dir === 'child') {
+                pushHistory();
+                const id = uid();
+                const isFatherRole = (p.avatar === 'dad' || p.avatar === 'boy' || p.avatar === 'grandpa');
+                const fatherId = isFatherRole ? p.id : (p.spouseId || null);
+                const motherId = isFatherRole ? (p.spouseId || null) : p.id;
+                state.people[id] = {
+                    id, name: '새 자녀', relation: '자녀', avatar: 'young_boy',
+                    hairColor: p.hairColor, memo: '', spouseId: null,
+                    fatherId, motherId, childrenIds: [], gen: p.gen + 1
+                };
+                if (!p.childrenIds) p.childrenIds = [];
+                p.childrenIds.push(id);
+                if (p.spouseId && state.people[p.spouseId]) {
+                    if (!state.people[p.spouseId].childrenIds) state.people[p.spouseId].childrenIds = [];
+                    state.people[p.spouseId].childrenIds.push(id);
+                }
+                saveState();
+                layoutAndRender();
+                openEditModal(id, '자녀 추가');
+            }
+        }
+
+        /* =========================================================
+         * 5. Modals (Edit Member, Title, Confirm)
+         * ========================================================= */
+        function openEditModal(personId, customTitle) {
+            const p = state.people[personId];
+            if (!p) return;
+            editingPersonId = personId;
+            modalAvatarType = p.avatar || 'boy';
+            modalHairColor = p.hairColor || 'black';
+
+            document.getElementById('modal-title').textContent = customTitle || '구성원 정보 수정';
+            document.getElementById('input-relation').value = p.relation || '';
+            document.getElementById('input-name').value = p.name || '';
+            document.getElementById('input-memo').value = p.memo || '';
+
+            const deleteBtn = document.getElementById('btn-delete-member');
+            const meNotice = document.getElementById('me-delete-notice');
+            if (personId === state.meId) {
+                deleteBtn.classList.add('hidden');
+                meNotice.classList.remove('hidden');
+            } else {
+                deleteBtn.classList.remove('hidden');
+                meNotice.classList.add('hidden');
+            }
+
+            renderModalSelectors();
+            const modal = document.getElementById('member-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function renderModalSelectors() {
+            document.getElementById('modal-avatar-preview').innerHTML = renderAvatarSVG(modalAvatarType, modalHairColor, 84);
+
+            const typeGrid = document.getElementById('avatar-type-grid');
+            typeGrid.innerHTML = AVATAR_TYPES.map(t => {
+                const selected = t.id === modalAvatarType;
+                return `
+                    <button type="button" onclick="selectAvatarType('${t.id}')"
+                            class="flex flex-col items-center p-1.5 rounded-2xl border-2 transition cursor-pointer ${selected ? 'border-amber-400 bg-amber-50' : 'border-slate-100 hover:border-slate-300 bg-white'}">
+                        ${renderAvatarSVG(t.id, modalHairColor, 46)}
+                        <span class="text-[11px] font-medium text-slate-700 mt-0.5">${t.label}</span>
+                    </button>
+                `;
+            }).join('');
+
+            const colorGrid = document.getElementById('hair-color-grid');
+            colorGrid.innerHTML = HAIR_COLORS.map(c => {
+                const selected = c.id === modalHairColor;
+                return `
+                    <button type="button" onclick="selectHairColor('${c.id}')" title="${c.label}"
+                            class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border-2 transition cursor-pointer ${selected ? 'border-amber-400 bg-amber-50 font-bold' : 'border-slate-200 bg-white'}">
+                        <span class="w-4 h-4 rounded-full border border-slate-400 inline-block" style="background:${c.hex}"></span>
+                        <span class="text-xs text-slate-700">${c.label.split(' ')[0]}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectAvatarType(t) {
+            modalAvatarType = t;
+            renderModalSelectors();
+        }
+        function selectHairColor(c) {
+            modalHairColor = c;
+            renderModalSelectors();
+        }
+        function setQuickRelation(rel) {
+            document.getElementById('input-relation').value = rel;
+        }
+
+        function saveMemberModal() {
+            if (!editingPersonId || !state.people[editingPersonId]) return;
+            pushHistory();
+            const p = state.people[editingPersonId];
+            p.relation = document.getElementById('input-relation').value.trim() || '가족';
+            p.name = document.getElementById('input-name').value.trim();
+            p.memo = document.getElementById('input-memo').value.trim();
+            p.avatar = modalAvatarType;
+            p.hairColor = modalHairColor;
+            saveState();
+            layoutAndRender();
+            closeModal();
+            showToast('저장되었습니다 ✨');
+        }
+
+        function requestDeleteMember(personId) {
+            if (!personId) return;
+            if (personId === state.meId) {
+                showToast("중심이 되는 '나'는 삭제할 수 없습니다.");
+                return;
+            }
+            const p = state.people[personId];
+            if (!p) return;
+
+            const displayLabel = p.name ? `${p.name} (${p.relation || '가족'})` : (p.relation || '선택한 구성원');
+            openConfirmModal(
+                '구성원을 삭제할까요?',
+                `'${displayLabel}'님을 가계도에서 삭제합니다. 연결된 선도 깔끔하게 정리되며, 상단 [실행 취소]로 복구할 수 있습니다.`,
+                () => performDeleteMember(personId)
+            );
+        }
+
+        function performDeleteMember(id) {
+            const p = state.people[id];
+            if (!p || id === state.meId) return;
+
+            pushHistory();
+
+            if (p.spouseId && state.people[p.spouseId]) {
+                state.people[p.spouseId].spouseId = null;
+            }
+            if (p.fatherId && state.people[p.fatherId]) {
+                state.people[p.fatherId].childrenIds = state.people[p.fatherId].childrenIds.filter(cid => cid !== id);
+            }
+            if (p.motherId && state.people[p.motherId]) {
+                state.people[p.motherId].childrenIds = state.people[p.motherId].childrenIds.filter(cid => cid !== id);
+            }
+
+            // Preserve sibling relationship with a shared siblingGroupId before detaching children
+            const livingChildren = (p.childrenIds || []).map(cid => state.people[cid]).filter(Boolean);
+            if (livingChildren.length >= 2) {
+                const existingGroupId = livingChildren.find(c => c.siblingGroupId)?.siblingGroupId || ('sg_' + uid());
+                livingChildren.forEach(c => { c.siblingGroupId = existingGroupId; });
+            }
+
+            (p.childrenIds || []).forEach(cid => {
+                const c = state.people[cid];
+                if (!c) return;
+                if (c.fatherId === id) c.fatherId = null;
+                if (c.motherId === id) c.motherId = null;
+            });
+
+            delete state.people[id];
+            if (selectedPersonId === id) selectedPersonId = null;
+            saveState();
+            layoutAndRender();
+            closeModal();
+            showToast('구성원이 삭제되었습니다. (실행 취소로 복구 가능)');
+        }
+
+        function closeModal() {
+            const modal = document.getElementById('member-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            editingPersonId = null;
+        }
+
+        function editTreeTitle() {
+            document.getElementById('input-tree-title').value = state.title || '우리집 가계도';
+            const modal = document.getElementById('title-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => document.getElementById('input-tree-title').focus(), 50);
+        }
+        function closeTitleModal() {
+            const modal = document.getElementById('title-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        function saveTreeTitle() {
+            state.title = document.getElementById('input-tree-title').value.trim() || '우리집 가계도';
+            saveState();
+            layoutAndRender();
+            closeTitleModal();
+        }
+
+        let confirmCallback = null;
+        function openConfirmModal(title, desc, cb) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-desc').textContent = desc;
+            confirmCallback = cb;
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            confirmCallback = null;
+        }
+        document.getElementById('confirm-ok-btn').addEventListener('click', () => {
+            if (confirmCallback) confirmCallback();
+            closeConfirmModal();
+        });
+
+        function confirmNewTree() {
+            openConfirmModal(
+                '새로 만들까요?',
+                '현재 가계도를 초기화하고 "나"만 남긴 채 처음부터 새로 시작합니다.',
+                () => {
+                    pushHistory();
+                    state = createMinimalData();
+                    selectedPersonId = null;
+                    saveState();
+                    updateAutoAlignButton();
+                    layoutAndRender();
+                    fitToScreen();
+                    showToast('새로운 가계도가 시작되었습니다 🌱');
+                }
+            );
+        }
+
+        function loadExampleTree() {
+            openConfirmModal(
+                '예시 가계도를 불러올까요?',
+                '현재 작성 중인 내용이 기본 예시 가계도로 바뀝니다.',
+                () => {
+                    pushHistory();
+                    state = createExampleData();
+                    selectedPersonId = null;
+                    saveState();
+                    updateAutoAlignButton();
+                    layoutAndRender();
+                    fitToScreen();
+                    showToast('초기 예시 가계도를 불러왔습니다!');
+                }
+            );
+        }
+
+        /* =========================================================
+         * 6. Zoom, Pan & Fit-to-Screen Controls
+         * ========================================================= */
+        const viewport = document.getElementById('viewport');
+        const canvasWrapper = document.getElementById('canvas-wrapper');
+
+        function applyTransform() {
+            canvasWrapper.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.scale})`;
+            document.getElementById('zoom-label').textContent = Math.round(view.scale * 100) + '%';
+        }
+
+        function zoomBy(delta) {
+            const newScale = Math.min(2.2, Math.max(0.35, view.scale + delta));
+            const rect = viewport.getBoundingClientRect();
+            const cx = rect.width / 2;
+            const cy = rect.height / 2;
+            view.x = cx - (cx - view.x) * (newScale / view.scale);
+            view.y = cy - (cy - view.y) * (newScale / view.scale);
+            view.scale = newScale;
+            applyTransform();
+        }
+
+        function fitToScreen() {
+            const exportArea = document.getElementById('export-area');
+            const rect = viewport.getBoundingClientRect();
+            const contentW = exportArea.offsetWidth;
+            const contentH = exportArea.offsetHeight;
+            if (!contentW || !contentH) return;
+
+            const scaleX = (rect.width - 40) / contentW;
+            const scaleY = (rect.height - 40) / contentH;
+            view.scale = Math.min(1.1, Math.max(0.38, Math.min(scaleX, scaleY)));
+            view.x = (rect.width - contentW * view.scale) / 2;
+            view.y = Math.max(12, (rect.height - contentH * view.scale) / 2);
+            applyTransform();
+        }
+
+        viewport.addEventListener('mousedown', (e) => {
+            if (e.target.closest('.person-card') || e.target.closest('#title-banner')) return;
+            if (selectedPersonId) {
+                selectedPersonId = null;
+                document.querySelectorAll('.person-card.active-card').forEach(el => el.classList.remove('active-card'));
+            }
+            view.isDragging = true;
+            view.startX = e.clientX - view.x;
+            view.startY = e.clientY - view.y;
+        });
+        window.addEventListener('mousemove', (e) => {
+            if (!view.isDragging) return;
+            view.x = e.clientX - view.startX;
+            view.y = e.clientY - view.startY;
+            applyTransform();
+        });
+        window.addEventListener('mouseup', () => { view.isDragging = false; });
+
+        viewport.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 0.08 : -0.08;
+            zoomBy(delta);
+        }, { passive: false });
+
+        /* =========================================================
+         * 7. PNG Export & Toast Helper
+         * ========================================================= */
+        async function exportPNG() {
+            const target = document.getElementById('export-area');
+            showToast('이미지를 생성하고 있습니다...');
+            try {
+                const styleEl = document.createElement('style');
+                styleEl.textContent = `.add-btn, .del-corner-btn, .memo-tooltip { display: none !important; }`;
+                document.head.appendChild(styleEl);
+
+                const canvas = await html2canvas(target, {
+                    scale: 2,
+                    backgroundColor: '#ffffff',
+                    useCORS: true
+                });
+
+                styleEl.remove();
+                const link = document.createElement('a');
+                link.download = `${state.title || '우리집_가계도'}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showToast('PNG 이미지가 저장되었습니다 🎉');
+            } catch (err) {
+                console.error(err);
+                showToast('이미지 저장 중 오류가 발생했습니다.');
+            }
+        }
+
+        function showToast(msg) {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            el.className = 'px-4 py-2.5 rounded-2xl bg-slate-800/90 text-white text-sm font-medium shadow-lg backdrop-blur transition-opacity duration-300';
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 2400);
+        }
+
+        /* =========================================================
+         * 8. Boot Application
+         * ========================================================= */
+        window.addEventListener('load', () => {
+            loadState();
+            updateAutoAlignButton();
+            layoutAndRender();
+            updateUndoButton();
+            setTimeout(fitToScreen, 60);
+        });
+        window.addEventListener('resize', () => {
+            fitToScreen();
+        });
+    </script>
+</body>
+</html>
