@@ -62,21 +62,21 @@
         /* Quick Delete (×) button on top-right corner of card */
         .del-corner-btn {
             position: absolute;
-            top: -10px;
-            right: -6px;
-            width: 24px;
-            height: 24px;
+            top: -14px;
+            right: -10px;
+            width: 32px;
+            height: 32px;
             border-radius: 9999px;
             background: #ef4444;
             color: #ffffff;
-            border: 2px solid #ffffff;
+            border: 2.5px solid #ffffff;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 14px;
+            font-size: 19px;
             font-weight: 800;
             line-height: 1;
-            box-shadow: 0 2px 6px rgba(239, 68, 68, 0.45);
+            box-shadow: 0 3px 8px rgba(239, 68, 68, 0.45);
             cursor: pointer;
             z-index: 45;
             opacity: 0;
@@ -166,19 +166,19 @@
         /* Floating action buttons on cards */
         .add-btn {
             position: absolute;
-            width: 26px;
-            height: 26px;
+            width: 34px;
+            height: 34px;
             border-radius: 9999px;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 16px;
-            font-weight: 700;
+            font-size: 21px;
+            font-weight: 800;
             line-height: 1;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.18);
+            box-shadow: 0 3px 8px rgba(0,0,0,0.22);
             cursor: pointer;
             z-index: 40;
-            border: 2px solid #ffffff;
+            border: 2.5px solid #ffffff;
         }
         .add-btn:hover {
             transform: scale(1.18) !important;
@@ -736,6 +736,26 @@
         }
 
         window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const confirmModal = document.getElementById('confirm-modal');
+                if (confirmModal && !confirmModal.classList.contains('hidden')) {
+                    e.preventDefault();
+                    closeConfirmModal();
+                    return;
+                }
+                const titleModal = document.getElementById('title-modal');
+                if (titleModal && !titleModal.classList.contains('hidden')) {
+                    e.preventDefault();
+                    closeTitleModal();
+                    return;
+                }
+                const memberModal = document.getElementById('member-modal');
+                if (memberModal && !memberModal.classList.contains('hidden')) {
+                    e.preventDefault();
+                    closeModal();
+                    return;
+                }
+            }
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
                 const tag = document.activeElement?.tagName;
                 if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -1501,13 +1521,13 @@
 
                 card.innerHTML = `
                     ${deleteCornerBtn}
-                    <button class="add-btn bg-sky-500 text-white -top-3.5 left-1/2 -translate-x-1/2"
+                    <button class="add-btn bg-sky-500 text-white -top-4 left-1/2 -translate-x-1/2"
                             title="부모님 추가" onclick="event.stopPropagation(); quickAddRelative('${p.id}', 'parent')">+</button>
-                    <button class="add-btn bg-purple-500 text-white top-9 -left-3"
+                    <button class="add-btn bg-purple-500 text-white top-8 -left-4"
                             title="같은 촌수(형제·자매/고모/삼촌 등) 추가" onclick="event.stopPropagation(); quickAddRelative('${p.id}', 'sibling')">+</button>
-                    <button class="add-btn bg-emerald-500 text-white top-9 -right-3"
+                    <button class="add-btn bg-emerald-500 text-white top-8 -right-4"
                             title="배우자 또는 형제·자매 추가" onclick="event.stopPropagation(); quickAddRelative('${p.id}', 'side')">+</button>
-                    <button class="add-btn bg-amber-500 text-white -bottom-3.5 left-1/2 -translate-x-1/2"
+                    <button class="add-btn bg-amber-500 text-white -bottom-4 left-1/2 -translate-x-1/2"
                             title="자녀 추가" onclick="event.stopPropagation(); quickAddRelative('${p.id}', 'child')">+</button>
 
                     <div class="w-[80px] h-[80px] flex items-center justify-center">
