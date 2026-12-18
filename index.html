@@ -1801,7 +1801,8 @@
                         avatar: isGrand ? 'grandpa' : 'dad',
                         hairColor: p.hairColor, memo: '',
                         spouseId: p.motherId || null,
-                        fatherId: null, motherId: null, childrenIds: [p.id], gen: p.gen - 1
+                        fatherId: null, motherId: null, childrenIds: [p.id], gen: p.gen - 1,
+                        offsetX: p.offsetX || 0, offsetY: p.offsetY || 0
                     };
                     p.fatherId = id;
                     if (p.motherId && state.people[p.motherId]) {
@@ -1818,7 +1819,8 @@
                         avatar: isGrand ? 'grandma' : 'mom',
                         hairColor: p.hairColor, memo: '',
                         spouseId: p.fatherId || null,
-                        fatherId: null, motherId: null, childrenIds: [p.id], gen: p.gen - 1
+                        fatherId: null, motherId: null, childrenIds: [p.id], gen: p.gen - 1,
+                        offsetX: p.offsetX || 0, offsetY: p.offsetY || 0
                     };
                     p.motherId = id;
                     if (p.fatherId && state.people[p.fatherId]) {
@@ -1841,7 +1843,8 @@
                     hairColor: p.hairColor, memo: '', spouseId: null,
                     fatherId: p.fatherId || null, motherId: p.motherId || null,
                     siblingGroupId: p.siblingGroupId, childrenIds: [], gen: p.gen,
-                    sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder - 0.01 : undefined
+                    sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder - 0.01 : undefined,
+                    offsetX: p.offsetX || 0, offsetY: p.offsetY || 0
                 };
                 if (p.fatherId && state.people[p.fatherId]) {
                     state.people[p.fatherId].childrenIds.push(id);
@@ -1862,7 +1865,8 @@
                         avatar: isMale ? 'mom' : 'dad',
                         hairColor: p.hairColor, memo: '',
                         spouseId: p.id, fatherId: null, motherId: null,
-                        childrenIds: [...(p.childrenIds || [])], gen: p.gen
+                        childrenIds: [...(p.childrenIds || [])], gen: p.gen,
+                        offsetX: p.offsetX || 0, offsetY: p.offsetY || 0
                     };
                     p.spouseId = id;
                     (p.childrenIds || []).forEach(cid => {
@@ -1887,7 +1891,8 @@
                         hairColor: p.hairColor, memo: '', spouseId: null,
                         fatherId: p.fatherId || null, motherId: p.motherId || null,
                         siblingGroupId: p.siblingGroupId, childrenIds: [], gen: p.gen,
-                        sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder + 0.01 : undefined
+                        sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder + 0.01 : undefined,
+                        offsetX: p.offsetX || 0, offsetY: p.offsetY || 0
                     };
                     if (p.fatherId && state.people[p.fatherId]) {
                         state.people[p.fatherId].childrenIds.push(id);
@@ -1905,10 +1910,18 @@
                 const isFatherRole = (p.avatar === 'dad' || p.avatar === 'boy' || p.avatar === 'grandpa');
                 const fatherId = isFatherRole ? p.id : (p.spouseId || null);
                 const motherId = isFatherRole ? (p.spouseId || null) : p.id;
+                const existingChildIds = (p.childrenIds || []).filter(cid => state.people[cid]);
+                const existingOrders = existingChildIds
+                    .map(cid => state.people[cid]?.sortOrder)
+                    .filter(v => typeof v === 'number');
+                const nextSortOrder = existingOrders.length > 0 ? Math.max(...existingOrders) + 0.01 : undefined;
+
                 state.people[id] = {
                     id, name: '새 자녀', relation: '자녀', avatar: 'young_boy',
                     hairColor: p.hairColor, memo: '', spouseId: null,
-                    fatherId, motherId, childrenIds: [], gen: p.gen + 1
+                    fatherId, motherId, childrenIds: [], gen: p.gen + 1,
+                    sortOrder: nextSortOrder,
+                    offsetX: p.offsetX || 0, offsetY: p.offsetY || 0
                 };
                 if (!p.childrenIds) p.childrenIds = [];
                 p.childrenIds.push(id);
@@ -1916,8 +1929,34 @@
                     if (!state.people[p.spouseId].childrenIds) state.people[p.spouseId].childrenIds = [];
                     state.people[p.spouseId].childrenIds.push(id);
                 }
-                saveState();
                 layoutAndRender();
+
+                // In free-placement mode, snap the new child directly beneath its parent (or next to existing siblings)
+                if (state.autoAlign === false && lastRenderedPositions[id] && lastRenderedPositions[p.id]) {
+                    const validSiblings = existingChildIds.filter(cid => lastRenderedPositions[cid]);
+                    let targetX, targetY;
+                    if (validSiblings.length > 0) {
+                        targetX = Math.max(...validSiblings.map(cid => lastRenderedPositions[cid].x)) + CARD_W + SIBLING_GAP;
+                        targetY = lastRenderedPositions[validSiblings[0]].y;
+                    } else {
+                        let parentCenterX = lastRenderedPositions[p.id].x + CARD_W / 2;
+                        if (fatherId && motherId && lastRenderedPositions[fatherId] && lastRenderedPositions[motherId]) {
+                            parentCenterX = (lastRenderedPositions[fatherId].x + lastRenderedPositions[motherId].x + CARD_W) / 2;
+                        }
+                        targetX = parentCenterX - CARD_W / 2;
+                        targetY = lastRenderedPositions[p.id].y + CARD_H + GEN_GAP;
+                    }
+                    const curPos = lastRenderedPositions[id];
+                    const dx = Math.round(targetX - curPos.x);
+                    const dy = Math.round(targetY - curPos.y);
+                    if (dx !== 0 || dy !== 0) {
+                        state.people[id].offsetX = (state.people[id].offsetX || 0) + dx;
+                        state.people[id].offsetY = (state.people[id].offsetY || 0) + dy;
+                        layoutAndRender();
+                    }
+                }
+
+                saveState();
                 openEditModal(id, '자녀 추가');
             }
         }
@@ -2212,26 +2251,113 @@
         async function exportPNG() {
             const target = document.getElementById('export-area');
             showToast('이미지를 생성하고 있습니다...');
+            let sandbox = null;
             try {
-                const styleEl = document.createElement('style');
-                styleEl.textContent = `.add-btn, .del-corner-btn, .memo-tooltip { display: none !important; }`;
-                document.head.appendChild(styleEl);
+                if (document.fonts && document.fonts.ready) {
+                    await document.fonts.ready;
+                }
 
-                const canvas = await html2canvas(target, {
-                    scale: 2,
-                    backgroundColor: '#ffffff',
-                    useCORS: true
+                // Clone export area into an unscaled 1:1 container so CSS transform never distorts text or lines
+                sandbox = document.createElement('div');
+                sandbox.style.position = 'fixed';
+                sandbox.style.left = '0';
+                sandbox.style.top = '0';
+                sandbox.style.zIndex = '-9999';
+                sandbox.style.pointerEvents = 'none';
+                sandbox.style.background = '#ffffff';
+                sandbox.style.width = 'max-content';
+                sandbox.style.height = 'max-content';
+
+                const clone = target.cloneNode(true);
+                clone.id = 'export-area-clone';
+                clone.style.transform = 'none';
+
+                // Remove floating action buttons, tooltips, and selection rings
+                clone.querySelectorAll('.add-btn, .del-corner-btn, .memo-tooltip').forEach(el => el.remove());
+                clone.querySelectorAll('.person-card').forEach(card => {
+                    card.classList.remove('active-card', 'dragging-group', 'dragging-child');
                 });
 
-                styleEl.remove();
+                // Fix Korean webfont letter-spacing & vertical alignment in title banner
+                const cloneTitle = clone.querySelector('#tree-title-text');
+                if (cloneTitle) {
+                    cloneTitle.style.letterSpacing = '0px';
+                    cloneTitle.style.lineHeight = '1.35';
+                    cloneTitle.style.margin = '0';
+                    cloneTitle.style.padding = '0 0 2px 0';
+                }
+                const cloneBanner = clone.querySelector('#title-banner');
+                if (cloneBanner) {
+                    cloneBanner.style.display = 'inline-flex';
+                    cloneBanner.style.alignItems = 'center';
+                    cloneBanner.style.justifyContent = 'center';
+                    cloneBanner.style.padding = '10px 40px';
+                }
+
+                // Prevent vertical text clipping on relation labels and memo badges
+                clone.querySelectorAll('.person-card .truncate').forEach(el => {
+                    el.classList.remove('truncate');
+                    el.style.overflow = 'visible';
+                    el.style.whiteSpace = 'nowrap';
+                    el.style.lineHeight = '1.45';
+                });
+                clone.querySelectorAll('.memo-badge').forEach(el => {
+                    el.style.lineHeight = '1.45';
+                    el.style.padding = '2px 8px';
+                });
+
+                // Replace <input class="name-box"> with centered <div> so html2canvas doesn't shift/clip input text
+                const origInputs = target.querySelectorAll('input.name-box');
+                const cloneInputs = clone.querySelectorAll('input.name-box');
+                cloneInputs.forEach((inp, idx) => {
+                    const div = document.createElement('div');
+                    div.className = inp.className;
+                    div.style.width = '96px';
+                    div.style.height = '32px';
+                    div.style.marginTop = '4px';
+                    div.style.padding = '0 4px 2px 4px';
+                    div.style.display = 'flex';
+                    div.style.alignItems = 'center';
+                    div.style.justifyContent = 'center';
+                    div.style.lineHeight = '1.2';
+                    div.style.boxSizing = 'border-box';
+                    div.style.overflow = 'hidden';
+                    div.style.whiteSpace = 'nowrap';
+                    const val = (origInputs[idx] ? origInputs[idx].value : inp.value).trim();
+                    div.textContent = val;
+                    inp.replaceWith(div);
+                });
+
+                sandbox.appendChild(clone);
+                document.body.appendChild(sandbox);
+
+                const exportW = Math.ceil(clone.scrollWidth);
+                const exportH = Math.ceil(clone.scrollHeight);
+
+                const canvas = await html2canvas(clone, {
+                    scale: 2,
+                    backgroundColor: '#ffffff',
+                    useCORS: true,
+                    width: exportW,
+                    height: exportH,
+                    windowWidth: Math.max(window.innerWidth, exportW + 100),
+                    windowHeight: Math.max(window.innerHeight, exportH + 100),
+                    scrollX: 0,
+                    scrollY: 0,
+                    x: 0,
+                    y: 0
+                });
+
                 const link = document.createElement('a');
                 link.download = `${state.title || '우리집_가계도'}.png`;
                 link.href = canvas.toDataURL('image/png');
                 link.click();
-                showToast('PNG 이미지가 저장되었습니다 🎉');
+                showToast('PNG 이미지가 깔끔하게 저장되었습니다 🎉');
             } catch (err) {
                 console.error(err);
                 showToast('이미지 저장 중 오류가 발생했습니다.');
+            } finally {
+                if (sandbox) sandbox.remove();
             }
         }
 
