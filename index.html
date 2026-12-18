@@ -118,6 +118,27 @@
             transition: none !important;
         }
 
+        /* Interactive Family Tree Lines (click/drag entire branch) */
+        .tree-line-group {
+            pointer-events: auto;
+            cursor: grab;
+        }
+        .tree-line-group:active {
+            cursor: grabbing;
+        }
+        .tree-line-group .tree-line-visible {
+            transition: stroke 0.15s ease, stroke-width 0.15s ease;
+            pointer-events: none;
+        }
+        .tree-line-group .tree-line-hit {
+            pointer-events: stroke;
+        }
+        .tree-line-group:hover .tree-line-visible,
+        .tree-line-group.line-dragging .tree-line-visible {
+            stroke: #2563eb !important;
+            stroke-width: 4 !important;
+        }
+
         /* Name Box (matching reference image crisp rectangle) */
         .name-box {
             border: 2.2px solid #2d3748;
@@ -297,7 +318,7 @@
                     <!-- SVG Connection Lines Layer -->
                     <svg id="tree-lines" class="absolute top-0 left-0 pointer-events-none overflow-visible" style="z-index: 1;"></svg>
                     <!-- Person Cards Layer -->
-                    <div id="tree-nodes" class="relative" style="z-index: 10;"></div>
+                    <div id="tree-nodes" class="relative pointer-events-none" style="z-index: 10;"></div>
                 </div>
             </div>
         </div>
@@ -305,7 +326,7 @@
         <!-- Bottom-Left Helper Badge -->
         <div id="help-badge" class="hidden md:flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/85 backdrop-blur border border-slate-200/80 shadow-sm text-xs text-slate-600 fixed bottom-4 left-4 z-30 pointer-events-none">
             <span>💡</span>
-            <span>카드 클릭: <b>수정</b> · 카드 꾹 눌러 드래그: <b>가족 전체 이동</b> · 상단 <b>자동 정렬</b>로 위치 복원 가능</span>
+            <span>카드 클릭: <b>수정</b> · 카드 꾹 눌러 드래그 / <b>연결선 드래그</b>: <b>가족 라인 전체 이동</b> · 상단 <b>자동 정렬</b>로 위치 복원</span>
         </div>
 
         <!-- Bottom-Right Zoom & Pan Controls -->
@@ -593,10 +614,14 @@
         let selectedPersonId = null;
         let modalAvatarType = 'boy';
         let modalHairColor = 'black';
+        let lastRenderedPositions = {};
 
         let dragState = {
             timer: null,
             active: false,
+            fromLine: false,
+            moved: false,
+            historyPushed: false,
             justDragged: false,
             rootId: null,
             groupIds: [],
@@ -604,14 +629,37 @@
             startClientY: 0,
             initialOffsets: {}
         };
+        let highlightedLineIds = [];
 
-        const historyStack = [];
-        const MAX_HISTORY = 30;
+        let historyStack = [];
+        const MAX_HISTORY = 40;
 
         function pushHistory() {
             historyStack.push(JSON.stringify(state));
             if (historyStack.length > MAX_HISTORY) historyStack.shift();
             updateUndoButton();
+        }
+
+        function captureVisualOrder() {
+            const ids = Object.keys(state.people);
+            const withX = ids.map((id, idx) => {
+                const pos = lastRenderedPositions[id];
+                const x = pos ? (pos.x + CARD_W / 2) : (typeof state.people[id].sortOrder === 'number' ? state.people[id].sortOrder : idx * 100);
+                return { id, x };
+            });
+            withX.sort((a, b) => a.x - b.x);
+            withX.forEach((item, rank) => {
+                state.people[item.id].sortOrder = rank;
+            });
+            Object.values(state.people).forEach(p => {
+                if (p.childrenIds && p.childrenIds.length > 1) {
+                    p.childrenIds.sort((a, b) => {
+                        const oa = state.people[a]?.sortOrder ?? 0;
+                        const ob = state.people[b]?.sortOrder ?? 0;
+                        return oa - ob;
+                    });
+                }
+            });
         }
 
         function updateUndoButton() {
@@ -638,12 +686,20 @@
 
         function toggleAutoAlign() {
             pushHistory();
-            state.autoAlign = state.autoAlign === false ? true : false;
+            const turningOn = state.autoAlign === false;
+            if (turningOn) {
+                captureVisualOrder();
+                Object.values(state.people).forEach(p => {
+                    p.offsetX = 0;
+                    p.offsetY = 0;
+                });
+            }
+            state.autoAlign = turningOn;
             saveState();
             updateAutoAlignButton();
             layoutAndRender();
             if (state.autoAlign) {
-                showToast('자동 정렬이 켜졌습니다. 모든 카드가 깔끔하게 정렬됩니다 🧲');
+                showToast('현재 배치된 순서를 유지하며 자동 정렬이 켜졌습니다 🧲');
             } else {
                 showToast('자유 배치 모드입니다. 카드를 꾹 눌러 원하는 곳에 배치하세요 ✋');
             }
@@ -651,6 +707,7 @@
 
         function resetAllOffsets() {
             pushHistory();
+            captureVisualOrder();
             Object.values(state.people).forEach(p => {
                 p.offsetX = 0;
                 p.offsetY = 0;
@@ -660,7 +717,7 @@
             updateAutoAlignButton();
             layoutAndRender();
             fitToScreen();
-            showToast('모든 가족의 위치를 깔끔하게 다시 정렬했습니다 📐');
+            showToast('현재 배치된 순서를 반영해 깔끔하게 정렬했습니다 📐');
         }
 
         function undo() {
@@ -806,39 +863,37 @@
 
             ids.forEach(id => {
                 if (assigned[id] === undefined) {
-                    assigned[id] = people[id].gen || 0;
+                    assigned[id] = typeof people[id].gen === 'number' ? people[id].gen : 0;
                 }
+                people[id].gen = assigned[id];
             });
-
-            let minGen = Infinity, maxGen = -Infinity;
-            const byGen = {};
-            ids.forEach(id => {
-                const g = assigned[id];
-                people[id].gen = g;
-                if (g < minGen) minGen = g;
-                if (g > maxGen) maxGen = g;
-                if (!byGen[g]) byGen[g] = [];
-                byGen[g].push(id);
-            });
-
-            return { minGen, maxGen, byGen };
         }
 
         function layoutAndRender() {
-            const people = state.people;
             document.getElementById('tree-title-text').textContent = state.title || '우리집 가계도';
+            computeGenerations();
 
-            const { minGen, maxGen, byGen } = computeGenerations();
+            const people = state.people;
+            const byGen = {};
+            Object.values(people).forEach(p => {
+                if (!byGen[p.gen]) byGen[p.gen] = [];
+                byGen[p.gen].push(p.id);
+            });
+
+            const genLevels = Object.keys(byGen).map(Number).sort((a, b) => a - b);
             const positions = {};
-            const genLevels = [];
-            for (let g = minGen; g <= maxGen; g++) genLevels.push(g);
+            const BRANCH_GAP = 64;
+            const unitWidths = (unit) => (unit.length === 2 ? CARD_W * 2 + COUPLE_GAP : CARD_W);
 
-            const BRANCH_GAP = SIBLING_GAP + 20;
-            const unitWidths = (unit) => unit.length === 2 ? CARD_W * 2 + COUPLE_GAP : CARD_W;
-
-            // 1. Build units (couples or singles) per generation & order by parent position
+            // 1. Build units (couples or singles) per generation & order by parent position and user's visual sortOrder
             const unitsByGen = {};
             const personToUnitIdx = {};
+            const getUnitCustomOrder = (unit, originalIdx) => {
+                const vals = unit
+                    .map(pid => people[pid]?.sortOrder)
+                    .filter(v => typeof v === 'number');
+                return vals.length > 0 ? Math.min(...vals) : (10000 + originalIdx);
+            };
 
             genLevels.forEach((g, idx) => {
                 const ids = byGen[g] || [];
@@ -858,7 +913,25 @@
                     }
                 });
 
-                if (idx > 0) {
+                if (idx === 0) {
+                    units.forEach(unit => {
+                        if (unit.length === 2) {
+                            const s0 = people[unit[0]]?.sortOrder;
+                            const s1 = people[unit[1]]?.sortOrder;
+                            if (typeof s0 === 'number' && typeof s1 === 'number' && s0 > s1) {
+                                [unit[0], unit[1]] = [unit[1], unit[0]];
+                            }
+                        }
+                    });
+                    const indexed = units.map((u, originalIdx) => ({
+                        u,
+                        originalIdx,
+                        customOrder: getUnitCustomOrder(u, originalIdx)
+                    }));
+                    indexed.sort((a, b) => a.customOrder !== b.customOrder ? a.customOrder - b.customOrder : a.originalIdx - b.originalIdx);
+                    units.length = 0;
+                    indexed.forEach(item => units.push(item.u));
+                } else if (idx > 0) {
                     const prevGen = genLevels[idx - 1];
                     const getPersonParentOrder = (pid) => {
                         const p = people[pid];
@@ -873,13 +946,19 @@
                         return orders.length > 0 ? orders.reduce((a, b) => a + b, 0) / orders.length : null;
                     };
 
-                    // Order spouses inside a couple so left-side parent's child sits on the left
+                    // Order spouses inside a couple so left-side parent's child sits on the left (or follow user's sortOrder)
                     units.forEach(unit => {
                         if (unit.length === 2) {
                             const o0 = getPersonParentOrder(unit[0]);
                             const o1 = getPersonParentOrder(unit[1]);
-                            if (o0 !== null && o1 !== null && o0 > o1) {
-                                [unit[0], unit[1]] = [unit[1], unit[0]];
+                            if (o0 !== null && o1 !== null) {
+                                if (o0 > o1) [unit[0], unit[1]] = [unit[1], unit[0]];
+                            } else {
+                                const s0 = people[unit[0]]?.sortOrder;
+                                const s1 = people[unit[1]]?.sortOrder;
+                                if (typeof s0 === 'number' && typeof s1 === 'number' && s0 > s1) {
+                                    [unit[0], unit[1]] = [unit[1], unit[0]];
+                                }
                             }
                         }
                     });
@@ -889,8 +968,17 @@
                         return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 99999;
                     };
 
-                    const indexed = units.map((u, originalIdx) => ({ u, originalIdx, order: getUnitParentOrder(u) }));
-                    indexed.sort((a, b) => a.order !== b.order ? a.order - b.order : a.originalIdx - b.originalIdx);
+                    const indexed = units.map((u, originalIdx) => ({
+                        u,
+                        originalIdx,
+                        order: getUnitParentOrder(u),
+                        customOrder: getUnitCustomOrder(u, originalIdx)
+                    }));
+                    indexed.sort((a, b) => {
+                        if (a.order !== b.order) return a.order - b.order;
+                        if (a.customOrder !== b.customOrder) return a.customOrder - b.customOrder;
+                        return a.originalIdx - b.originalIdx;
+                    });
                     units.length = 0;
                     indexed.forEach(item => units.push(item.u));
                 }
@@ -1141,6 +1229,7 @@
                 maxY -= minY;
             }
             Object.values(positions).forEach(pos => { pos.x -= minX; });
+            lastRenderedPositions = positions;
             const stageW = Math.max(400, maxX - minX);
             const stageH = Math.max(200, maxY);
 
@@ -1156,19 +1245,59 @@
             const nodesEl = document.getElementById('tree-nodes');
             nodesEl.innerHTML = '';
 
-            const drawLine = (x1, y1, x2, y2, dashed = false) => {
-                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-                line.setAttribute('x1', x1);
-                line.setAttribute('y1', y1);
-                line.setAttribute('x2', x2);
-                line.setAttribute('y2', y2);
-                line.setAttribute('stroke', dashed ? '#64748b' : '#334155');
-                line.setAttribute('stroke-width', dashed ? '2.4' : '2.6');
-                line.setAttribute('stroke-linecap', 'round');
-                if (dashed) {
-                    line.setAttribute('stroke-dasharray', '6 4');
+            // Helper to build an interactive SVG line group that drags all connected people on that line
+            const createLineGroup = (seedIds, tooltipText) => {
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                g.setAttribute('class', 'tree-line-group');
+                if (dragState.active && dragState.fromLine && seedIds.some(id => dragState.groupIds.includes(id))) {
+                    g.classList.add('line-dragging');
                 }
-                svg.appendChild(line);
+                const titleEl = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+                titleEl.textContent = tooltipText || '드래그하여 이 라인의 가족 전체 이동';
+                g.appendChild(titleEl);
+
+                const onLinePress = (clientX, clientY, e) => {
+                    e.stopPropagation();
+                    if (e.cancelable) e.preventDefault();
+                    startLineDrag(seedIds, clientX, clientY);
+                };
+                g.addEventListener('mousedown', (e) => {
+                    if (e.button !== 0) return;
+                    onLinePress(e.clientX, e.clientY, e);
+                });
+                g.addEventListener('touchstart', (e) => {
+                    if (e.touches.length !== 1) return;
+                    onLinePress(e.touches[0].clientX, e.touches[0].clientY, e);
+                }, { passive: false });
+
+                svg.appendChild(g);
+
+                return (x1, y1, x2, y2, dashed = false) => {
+                    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                    line.setAttribute('class', 'tree-line-visible');
+                    line.setAttribute('x1', x1);
+                    line.setAttribute('y1', y1);
+                    line.setAttribute('x2', x2);
+                    line.setAttribute('y2', y2);
+                    line.setAttribute('stroke', dashed ? '#64748b' : '#334155');
+                    line.setAttribute('stroke-width', dashed ? '2.4' : '2.6');
+                    line.setAttribute('stroke-linecap', 'round');
+                    if (dashed) {
+                        line.setAttribute('stroke-dasharray', '6 4');
+                    }
+                    g.appendChild(line);
+
+                    const hit = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                    hit.setAttribute('class', 'tree-line-hit');
+                    hit.setAttribute('x1', x1);
+                    hit.setAttribute('y1', y1);
+                    hit.setAttribute('x2', x2);
+                    hit.setAttribute('y2', y2);
+                    hit.setAttribute('stroke', 'transparent');
+                    hit.setAttribute('stroke-width', '18');
+                    hit.setAttribute('stroke-linecap', 'round');
+                    g.appendChild(hit);
+                };
             };
 
             const drawnCouples = new Set();
@@ -1183,7 +1312,8 @@
                     const left = p1.x < p2.x ? p1 : p2;
                     const right = p1.x < p2.x ? p2 : p1;
                     const cy = left.y + 42;
-                    drawLine(left.x + CARD_W - 12, cy, right.x + 12, cy);
+                    const drawCoupleLine = createLineGroup([p.id, p.spouseId], '부부 라인 드래그: 부부와 하위 가족 전체 이동');
+                    drawCoupleLine(left.x + CARD_W - 12, cy, right.x + 12, cy);
                 }
             });
 
@@ -1206,7 +1336,7 @@
                         px = ps.x + CARD_W / 2;
                         py = ps.y + (people[singleId]?.memo?.trim() ? CARD_H - 2 : 136);
                     }
-                    parentGroups[key] = { px, py, children: [] };
+                    parentGroups[key] = { f, m, px, py, children: [] };
                 }
                 parentGroups[key].children.push(child.id);
             });
@@ -1249,10 +1379,14 @@
 
             groupList.forEach(group => {
                 const barY = group._barY;
-                drawLine(group.px, group.py, group.px, barY);
-                drawLine(group._minBarX, barY, group._maxBarX, barY);
+                const seedIds = [...group.children];
+                if (group.f) seedIds.push(group.f);
+                if (group.m) seedIds.push(group.m);
+                const drawTreeLine = createLineGroup(seedIds, '가족 라인 드래그: 연결된 부모·자녀 전체 이동');
+                drawTreeLine(group.px, group.py, group.px, barY);
+                drawTreeLine(group._minBarX, barY, group._maxBarX, barY);
                 group._childPoints.forEach(pt => {
-                    drawLine(pt.x, barY, pt.x, pt.y);
+                    drawTreeLine(pt.x, barY, pt.x, pt.y);
                 });
             });
 
@@ -1293,9 +1427,11 @@
                 }
                 usedBars.push({ targetY, barY, minBarX, maxBarX });
 
-                drawLine(minBarX, barY, maxBarX, barY, true);
+                const siblingSeedIds = members.map(m => m.id);
+                const drawSiblingLine = createLineGroup(siblingSeedIds, '형제·자매 라인 드래그: 이 라인의 가족 전체 이동');
+                drawSiblingLine(minBarX, barY, maxBarX, barY, true);
                 pts.forEach(pt => {
-                    drawLine(pt.x, barY, pt.x, pt.y, true);
+                    drawSiblingLine(pt.x, barY, pt.x, pt.y, true);
                 });
             });
 
@@ -1306,7 +1442,7 @@
                 const isSelected = p.id === selectedPersonId;
 
                 const card = document.createElement('div');
-                card.className = `person-card ${isMe ? 'is-me' : ''} ${isSelected ? 'active-card' : ''} absolute flex flex-col items-center cursor-pointer group`;
+                card.className = `person-card pointer-events-auto ${isMe ? 'is-me' : ''} ${isSelected ? 'active-card' : ''} absolute flex flex-col items-center cursor-pointer group`;
                 card.style.left = pos.x + 'px';
                 card.style.top = pos.y + 'px';
                 card.style.width = CARD_W + 'px';
@@ -1315,6 +1451,8 @@
 
                 if (dragState.active && dragState.groupIds.includes(p.id)) {
                     card.classList.add(p.id === dragState.rootId ? 'dragging-group' : 'dragging-child');
+                } else if (highlightedLineIds.includes(p.id)) {
+                    card.classList.add('dragging-child');
                 }
 
                 const onPressStart = (clientX, clientY, e) => {
@@ -1429,6 +1567,56 @@
             return Array.from(visited);
         }
 
+        function collectLineGroupIds(seedIds) {
+            const people = state.people;
+            const visited = new Set();
+            const queue = [...seedIds];
+            while (queue.length > 0) {
+                const id = queue.shift();
+                if (!id || visited.has(id) || !people[id]) continue;
+                visited.add(id);
+                const p = people[id];
+                if (p.spouseId && people[p.spouseId] && !visited.has(p.spouseId)) {
+                    queue.push(p.spouseId);
+                }
+                (p.childrenIds || []).forEach(cid => {
+                    if (people[cid] && !visited.has(cid)) {
+                        queue.push(cid);
+                    }
+                });
+            }
+            return Array.from(visited);
+        }
+
+        function startLineDrag(seedIds, clientX, clientY) {
+            const groupIds = collectLineGroupIds(seedIds);
+            if (groupIds.length === 0) return;
+
+            highlightedLineIds = groupIds;
+            dragState.active = true;
+            dragState.fromLine = true;
+            dragState.moved = false;
+            dragState.historyPushed = false;
+            dragState.justDragged = false;
+            dragState.rootId = null;
+            dragState.groupIds = groupIds;
+            dragState.startClientX = clientX;
+            dragState.startClientY = clientY;
+            dragState.initialOffsets = {};
+            groupIds.forEach(id => {
+                const p = state.people[id];
+                dragState.initialOffsets[id] = {
+                    x: p.offsetX || 0,
+                    y: p.offsetY || 0
+                };
+            });
+
+            document.querySelectorAll('.person-card').forEach(el => {
+                const id = el.dataset.personId;
+                el.classList.toggle('dragging-child', groupIds.includes(id));
+            });
+        }
+
         function startGroupDrag(rootId, clientX, clientY) {
             const groupIds = collectSubtreeIds(rootId);
             if (groupIds.length === 0) return;
@@ -1440,7 +1628,11 @@
                 updateAutoAlignButton();
             }
 
+            highlightedLineIds = [];
             dragState.active = true;
+            dragState.fromLine = false;
+            dragState.moved = true;
+            dragState.historyPushed = true;
             dragState.justDragged = true;
             dragState.rootId = rootId;
             dragState.groupIds = groupIds;
@@ -1465,6 +1657,23 @@
 
         function moveGroupDrag(clientX, clientY) {
             if (!dragState.active) return;
+
+            if (dragState.fromLine && !dragState.moved) {
+                const dist = Math.hypot(clientX - dragState.startClientX, clientY - dragState.startClientY);
+                if (dist < 4) return;
+                dragState.moved = true;
+                dragState.justDragged = true;
+                if (!dragState.historyPushed) {
+                    pushHistory();
+                    dragState.historyPushed = true;
+                }
+                if (state.autoAlign !== false) {
+                    state.autoAlign = false;
+                    updateAutoAlignButton();
+                }
+                showToast(`라인에 연결된 가족 ${dragState.groupIds.length}명 함께 이동 중...`);
+            }
+
             const dx = (clientX - dragState.startClientX) / view.scale;
             const dy = (clientY - dragState.startClientY) / view.scale;
 
@@ -1482,7 +1691,16 @@
             clearTimeout(dragState.timer);
             dragState.timer = null;
             if (!dragState.active) return;
+            const wasLineClickOnly = dragState.fromLine && !dragState.moved;
+            const count = dragState.groupIds.length;
             dragState.active = false;
+            dragState.fromLine = false;
+            if (wasLineClickOnly) {
+                showToast(`연결된 가족 ${count}명 선택됨 — 라인을 드래그해서 한꺼번에 이동하세요`);
+                layoutAndRender();
+                return;
+            }
+            highlightedLineIds = [];
             saveState();
             layoutAndRender();
             setTimeout(() => { dragState.justDragged = false; }, 50);
@@ -1602,7 +1820,8 @@
                     id, name: '', relation: defaultRel, avatar: defaultAvatar,
                     hairColor: p.hairColor, memo: '', spouseId: null,
                     fatherId: p.fatherId || null, motherId: p.motherId || null,
-                    siblingGroupId: p.siblingGroupId, childrenIds: [], gen: p.gen
+                    siblingGroupId: p.siblingGroupId, childrenIds: [], gen: p.gen,
+                    sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder - 0.01 : undefined
                 };
                 if (p.fatherId && state.people[p.fatherId]) {
                     state.people[p.fatherId].childrenIds.push(id);
@@ -1647,7 +1866,8 @@
                         id, name: '', relation: defaultRel, avatar: defaultAvatar,
                         hairColor: p.hairColor, memo: '', spouseId: null,
                         fatherId: p.fatherId || null, motherId: p.motherId || null,
-                        siblingGroupId: p.siblingGroupId, childrenIds: [], gen: p.gen
+                        siblingGroupId: p.siblingGroupId, childrenIds: [], gen: p.gen,
+                        sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder + 0.01 : undefined
                     };
                     if (p.fatherId && state.people[p.fatherId]) {
                         state.people[p.fatherId].childrenIds.push(id);
@@ -1941,10 +2161,12 @@
         }
 
         viewport.addEventListener('mousedown', (e) => {
-            if (e.target.closest('.person-card') || e.target.closest('#title-banner')) return;
-            if (selectedPersonId) {
+            if (e.target.closest('.person-card') || e.target.closest('#title-banner') || e.target.closest('.tree-line-group')) return;
+            if (selectedPersonId || highlightedLineIds.length > 0) {
                 selectedPersonId = null;
+                highlightedLineIds = [];
                 document.querySelectorAll('.person-card.active-card').forEach(el => el.classList.remove('active-card'));
+                document.querySelectorAll('.person-card.dragging-child').forEach(el => el.classList.remove('dragging-child'));
             }
             view.isDragging = true;
             view.startX = e.clientX - view.x;
